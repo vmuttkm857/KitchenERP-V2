@@ -1,6 +1,6 @@
 from sqlalchemy import delete, func, select
 
-from app.domains.order_adjustments.models import OrderingAdjustmentLine, OrderingAdjustmentSheet
+from app.domains.order_adjustments.models import OrderingAdjustmentLine, OrderingAdjustmentReuseReview, OrderingAdjustmentSheet
 from app.domains.purchases.models import PurchaseBatch
 from app.domains.snapshots.models import RequirementSnapshot, RequirementSnapshotItem
 from app.domains.users.models import User
@@ -9,6 +9,10 @@ from app.domains.users.models import User
 class OrderingAdjustmentRepository:
     def __init__(self,session): self.session=session
     def add(self,value): self.session.add(value)
+    def reuse_reviews(self,sheet_id,for_update=False):
+        statement=select(OrderingAdjustmentReuseReview).where(OrderingAdjustmentReuseReview.sheet_id==sheet_id,OrderingAdjustmentReuseReview.status!="superseded").order_by(OrderingAdjustmentReuseReview.id)
+        if for_update:statement=statement.with_for_update()
+        return list(self.session.scalars(statement))
     def delete(self,value): self.session.delete(value)
     def sheet(self,sheet_id,for_update=False):
         statement=select(OrderingAdjustmentSheet).where(OrderingAdjustmentSheet.id==sheet_id)

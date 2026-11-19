@@ -15,7 +15,7 @@ from app.domains.order_adjustments.exceptions import (
     OrderingAdjustmentStaleError, OrderingAdjustmentStateError, OrderingAdjustmentSyncError, OrderingAdjustmentSyncRequiredError,
     OrderingAdjustmentVersionConflictError,
 )
-from app.domains.order_adjustments.schemas import OrderingAdjustmentAction, OrderingAdjustmentBatchUpdate, OrderingAdjustmentCreate, OrderingAdjustmentDetail, OrderingAdjustmentList, OrderingAdjustmentReuseApplyRequest, OrderingAdjustmentReusePreview, OrderingAdjustmentReusePreviewRequest, OrderingAdjustmentSummary, OrderingAdjustmentSyncApplyRequest, OrderingAdjustmentSyncPreview, OrderingAdjustmentUnitConversion
+from app.domains.order_adjustments.schemas import OrderingAdjustmentAction, OrderingAdjustmentBatchUpdate, OrderingAdjustmentCreate, OrderingAdjustmentDetail, OrderingAdjustmentList, OrderingAdjustmentReuseApplyRequest, OrderingAdjustmentReusePreview, OrderingAdjustmentReusePreviewRequest, OrderingAdjustmentReuseReviewRequest, OrderingAdjustmentSummary, OrderingAdjustmentSyncApplyRequest, OrderingAdjustmentSyncPreview, OrderingAdjustmentUnitConversion
 from app.domains.order_adjustments.service import OrderingAdjustmentService
 from app.domains.snapshots.exceptions import DuplicateSnapshotError, EmptySnapshotError
 from app.domains.users.models import User
@@ -98,6 +98,18 @@ def sync(sheet_id:uuid.UUID,data:OrderingAdjustmentSyncApplyRequest,user:Annotat
 @router.post("/{sheet_id}/reuse",response_model=OrderingAdjustmentDetail)
 def reuse(sheet_id:uuid.UUID,data:OrderingAdjustmentReuseApplyRequest,user:Annotated[User,Depends(get_current_user)],session:Annotated[Session,Depends(get_db_session)]):
     try:return OrderingAdjustmentDetail.model_validate(OrderingAdjustmentService(session).reuse(sheet_id,data,user.id))
+    except Exception as exc:raise mapped(exc) from exc
+
+
+@router.post("/{sheet_id}/reuse-reviews/record",response_model=OrderingAdjustmentDetail)
+def record_reuse_reviews(sheet_id:uuid.UUID,data:OrderingAdjustmentReuseReviewRequest,user:Annotated[User,Depends(get_current_user)],session:Annotated[Session,Depends(get_db_session)]):
+    try:return OrderingAdjustmentDetail.model_validate(OrderingAdjustmentService(session).record_reuse_reviews(sheet_id,data,user.id))
+    except Exception as exc:raise mapped(exc) from exc
+
+
+@router.post("/{sheet_id}/reuse-reviews/{review_id}/check",response_model=OrderingAdjustmentDetail)
+def check_reuse_review(sheet_id:uuid.UUID,review_id:uuid.UUID,data:OrderingAdjustmentAction,user:Annotated[User,Depends(get_current_user)],session:Annotated[Session,Depends(get_db_session)]):
+    try:return OrderingAdjustmentDetail.model_validate(OrderingAdjustmentService(session).check_reuse_review(sheet_id,review_id,data.lock_version,user.id))
     except Exception as exc:raise mapped(exc) from exc
 
 

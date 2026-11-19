@@ -7,6 +7,7 @@ import {canAutoApplyMealSync,captureAdjustmentScroll,prepareAdjustmentMealEdit,r
 import * as editor from '../src/features/order_adjustments/editor.ts'
 import * as matrix from '../src/features/order_adjustments/matrix.ts'
 import * as view from '../src/features/order_adjustments/view.ts'
+import * as reuseHighlight from '../src/features/order_adjustments/reuseHighlight.ts'
 import {mealSectionTone} from '../src/features/menus/mealSectionTone.ts'
 import {MealEditorController} from '../src/features/menus/mealEditorController.ts'
 
@@ -91,6 +92,7 @@ function harness(initial=fixture(),memoize=true){
   react.useLayoutEffect=react.useEffect
   const jsx=(type,props,key)=>({type,props:props??{},key}),dialog=()=>{}
   const apiMethods={
+    checkOrderingAdjustmentReuseReview:async(id,reviewId,version)=>{calls.push(['check',id,reviewId,version]);if(api.pendingCheck)await api.pendingCheck;if(api.checkFail)throw new ApiError(409,{code:'LOCK_VERSION_CONFLICT'});api.detail={...api.detail,lock_version:version+1,reuse_reviews:api.detail.reuse_reviews.map(review=>review.id===reviewId?{...review,status:'checked'}:review)};return structuredClone(api.detail)},
     confirmOrderingAdjustment:async(id,version)=>{calls.push(['confirm',id,version]);api.detail={...api.detail,status:'confirmed',lock_version:version+1};return structuredClone(api.detail)},
     getOrderingAdjustmentMenuLayout:async id=>{calls.push(['layout',id]);const layout=api.layouts[id];if(api.pendingLayout)await api.pendingLayout;return layout},
     getOrderingAdjustment:async id=>{calls.push(['get',id]);if(api.refreshFail)throw new ApiError(503,null);return structuredClone(api.detail)},
@@ -112,6 +114,7 @@ function harness(initial=fixture(),memoize=true){
     if(path==='./editor')return editor
     if(path==='./matrix')return {...matrix,buildAdjustmentMenuMatrix:(...args)=>{matrixBuilds.push(args[1].menu_id);return matrix.buildAdjustmentMenuMatrix(...args)}}
     if(path==='./view')return view
+    if(path==='./reuseHighlight')return reuseHighlight
     if(path==='./mealEditing')return {canAutoApplyMealSync,captureAdjustmentScroll,prepareAdjustmentMealEdit,restoreAdjustmentScroll,validAdjustmentMealTarget}
     if(path.endsWith('/mealSectionTone'))return {mealSectionTone}
     return {}
@@ -127,6 +130,8 @@ function harness(initial=fixture(),memoize=true){
     matrix:()=>nodes(tree).find(node=>node.type===exports.AdjustmentWeeklyMatrix),
     mealDialog:()=>nodes(tree).find(node=>node.type===dialog),
     syncDialog:()=>nodes(tree).find(node=>node.type?.name==='SyncAdjustmentDialog'),
+    reuseDialog:()=>nodes(tree).find(node=>node.type?.name==='ReuseAdjustmentDialog'),
+    reuseAgainDialog:()=>nodes(tree).find(node=>node.type?.name==='ReuseAgainDialog'),
     completeDialog:()=>nodes(tree).find(node=>node.type?.name==='CompleteAdjustmentDialog'),
     button:label=>nodes(tree).find(node=>node.type==='button'&&text(node)===label),
     texts:()=>text(tree),
@@ -567,4 +572,177 @@ test('real review dialog keeps removal and unit-reset checkboxes opt-in and gate
   inputs()[1].props.onChange();assert.equal(apply().props.disabled,false)
   apply().props.onClick()
   assert.deepEqual(applied.map(([removed,resets])=>[[...removed],[...resets]]),[[['menu-dish:recipe-line'],['line']]])
+})
+
+
+function reusedFixture(){
+  const original=fixture(),base=original.detail.lines[0]
+  original.detail.lines=[base,{...base,id:'second-ingredient',source_dish_ingredient_id:'recipe-two',ingredient_name_snapshot:'蔥'},
+    ...['other-dish','other-date','other-meal','other-menu'].map((id,index)=>({...base,id,source_menu_dish_id:id,
+      ...(index===1?{requirement_date:'2026-09-02'}:index===2?{source_meal_type_id:'meal-other'}:index===3?{source_menu_id:'menu-b',source_meal_type_id:'meal-b'}:{})}))]
+  return original
+}
+function persistedReview(detail,line=detail.lines[0]){return {id:`review-${line.id}`,batch_id:'batch',previous_sheet_id:'previous',source_fingerprint:detail.source_fingerprint,sheet_revision:detail.revision,reuse_lock_version:detail.lock_version+1,source_menu_id:line.source_menu_id,requirement_date:line.requirement_date,source_meal_type_id:line.source_meal_type_id,source_menu_dish_id:line.source_menu_dish_id,source_dish_id:line.source_dish_id,line_ids:[line.id],status:'pending',applicable:true}}
+function appliedResult(detail){return {...detail,lock_version:detail.lock_version+1,reuse_applied_at:'2026-11-18T01:00:00Z',last_reuse_source_sheet_id:'previous',reuse_reviews:[persistedReview(detail)]}}
+function reusePreview(detail){return {current_sheet_id:detail.id,previous_sheet_id:'previous',current_lock_version:detail.lock_version,previous_lock_version:1,
+  summary:{safe_to_reuse:5,reference_only:0,no_match:1,ambiguous:0,no_reusable_adjustment:0},
+  lines:detail.lines.map((line,i)=>({current_line_id:line.id,current_menu_id:line.source_menu_id,requirement_date:line.requirement_date,status:i===0?'no_match':'safe_to_reuse',reason_codes:i===0?['NO_MATCHING_OCCURRENCE']:[]}))}}
+async function applyReuseEvidence(ui){
+  ui.button('沿用上一張叫貨量').props.onClick();await ui.settle()
+  const before=ui.detail(),updated=appliedResult(before)
+  ui.api.detail=updated
+  ui.reuseDialog().props.onApplied(updated,reusePreview(before));await ui.settle()
+}
+test('successful reuse colors the whole exact dish including other ingredients, not adjacent dates/meals/menus',async()=>{
+  const ui=harness(reusedFixture())
+  try{
+    await ui.settle();assert.equal(ui.matrixNodes().some(n=>n.props.className?.includes('is-reuse-new-or-changed')),false)
+    await applyReuseEvidence(ui)
+    assert.deepEqual([...ui.matrix().props.newOrChangedLineIds],['line'])
+    const cards=ui.matrixNodes().filter(n=>n.type==='article')
+    assert.equal(cards.filter(n=>n.props.className.includes('is-reuse-new-or-changed')).length,1)
+    const marked=cards.find(n=>n.props.className.includes('is-reuse-new-or-changed'))
+    assert.equal(marked.key,'menu-dish')
+    assert.match(ui.texts(),/標記會持續保存/)
+    assert.equal(ui.matrixNodes().filter(n=>n.type==='input').length,5)
+    // Same card includes the second ingredient, without counting it as another unmatched item.
+    assert.equal(marked.props.children[1].length,2)
+    ui.button('menu-b').props.onClick();await ui.settle()
+    assert.equal(ui.matrixNodes().some(n=>n.props.className?.includes('is-reuse-new-or-changed')),false)
+  }finally{ui.close()}
+})
+test('manual quantity, save and same-source reload retain evidence without modifying business flags',async()=>{
+  const ui=harness(reusedFixture())
+  try{
+    await ui.settle();await applyReuseEvidence(ui)
+    ui.matrix().props.onChange('line','8');await ui.settle()
+    assert.deepEqual([...ui.matrix().props.newOrChangedLineIds],['line'])
+    ui.button('儲存草稿').props.onClick();await ui.settle()
+    assert.equal(ui.detail().lines[0].adjusted_quantity,'8')
+    assert.equal(ui.detail().lines[0].review_required,false)
+    assert.deepEqual([...ui.matrix().props.newOrChangedLineIds],['line'])
+    ui.setDetail(structuredClone(ui.api.detail));await ui.settle()
+    assert.deepEqual([...ui.matrix().props.newOrChangedLineIds],['line'])
+    const fresh=harness({detail:ui.detail(),layouts:ui.api.layouts})
+    try{await fresh.settle();assert.equal(fresh.matrix().props.newOrChangedLineIds.size,1)}finally{fresh.close()}
+  }finally{ui.close()}
+})
+test('canceling a comparison never produces highlights, and late callbacks cannot cross sheets',async()=>{
+  const ui=harness(reusedFixture())
+  try{
+    await ui.settle();ui.button('沿用上一張叫貨量').props.onClick();await ui.settle()
+    ui.reuseDialog().props.onClose();await ui.settle()
+    assert.equal(ui.matrix().props.newOrChangedLineIds.size,0)
+    ui.button('沿用上一張叫貨量').props.onClick();await ui.settle()
+    const callback=ui.reuseDialog().props.onApplied,before=ui.detail()
+    ui.setDetail({...before,id:'other-sheet'});await ui.settle()
+    callback(appliedResult(before),reusePreview(before));await ui.settle()
+    assert.equal(ui.detail().id,'other-sheet');assert.equal(ui.matrix().props.newOrChangedLineIds.size,0)
+  }finally{ui.close()}
+})
+test('source changes stop applying persisted highlights; existing review flags stay independent',async()=>{
+  const ui=harness(reusedFixture())
+  try{
+    await ui.settle();await applyReuseEvidence(ui)
+    const previous=ui.detail()
+    ui.setDetail({...previous,source_fingerprint:'new-source',lines:previous.lines.map(line=>({...line,review_required:true}))});await ui.settle()
+    assert.equal(ui.matrix().props.newOrChangedLineIds.size,0)
+    assert.equal(ui.matrix().props.reviewLineIds.size,previous.lines.length)
+    ui.setDetail(previous);await ui.settle();assert.equal(ui.matrix().props.newOrChangedLineIds.size,1)
+  }finally{ui.close()}
+})
+
+test('repeat comparison cancel keeps previous highlights and successful apply replaces them',async()=>{
+  const ui=harness(reusedFixture())
+  try{
+    await ui.settle();await applyReuseEvidence(ui)
+    ui.button('重新比對').props.onClick();await ui.settle()
+    ui.reuseAgainDialog().props.onConfirm();await ui.settle()
+    ui.reuseDialog().props.onClose();await ui.settle()
+    assert.deepEqual([...ui.matrix().props.newOrChangedLineIds],['line'])
+    ui.button('重新比對').props.onClick();await ui.settle()
+    ui.reuseAgainDialog().props.onConfirm();await ui.settle()
+    const before=ui.detail(),preview=reusePreview(before)
+    preview.lines=preview.lines.map(line=>({...line,status:line.current_line_id==='other-menu'?'no_match':'safe_to_reuse',reason_codes:line.current_line_id==='other-menu'?['NO_MATCHING_OCCURRENCE']:[]}))
+    const updated={...appliedResult(before),reuse_applied_at:'2026-11-18T02:00:00Z',reuse_reviews:[persistedReview(before,before.lines.find(line=>line.id==='other-menu'))]}
+    ui.reuseDialog().props.onApplied(updated,preview);await ui.settle()
+    assert.deepEqual([...ui.matrix().props.newOrChangedLineIds],['other-menu'])
+    assert.equal(ui.matrixNodes().some(n=>n.props.className?.includes('is-reuse-new-or-changed')),false)
+    ui.button('menu-b').props.onClick();await ui.settle()
+    assert.equal(ui.matrixNodes().filter(n=>n.type==='article'&&n.props.className.includes('is-reuse-new-or-changed')).length,1)
+  }finally{ui.close()}
+})
+
+test('opening a saved worksheet loads orange records and explicit check survives reopening without quantity changes',async()=>{
+  const initial=reusedFixture();initial.detail=appliedResult(initial.detail)
+  const ui=harness(initial)
+  try{
+    await ui.settle();assert.equal(ui.matrix().props.newOrChangedLineIds.size,1)
+    const before=JSON.stringify(ui.detail().lines)
+    const button=ui.matrixNodes().find(n=>n.type==='button'&&n.props.children==='已檢查')
+    assert.equal(button.props.disabled,false);button.props.onClick();await ui.settle()
+    assert.deepEqual(ui.calls.filter(c=>c[0]==='check'),[['check','sheet','review-line',2]])
+    assert.equal(ui.matrix().props.newOrChangedLineIds.size,0)
+    assert.equal(ui.detail().reuse_reviews[0].status,'checked')
+    assert.equal(JSON.stringify(ui.detail().lines),before)
+    const reopened=harness({detail:structuredClone(ui.detail()),layouts:initial.layouts})
+    try{await reopened.settle();assert.equal(reopened.matrix().props.newOrChangedLineIds.size,0)}finally{reopened.close()}
+  }finally{ui.close()}
+})
+
+test('unsaved edits block checking; version errors preserve orange and duplicate check submits once',async()=>{
+  const initial=reusedFixture();initial.detail=appliedResult(initial.detail)
+  const ui=harness(initial)
+  try{
+    await ui.settle();ui.matrix().props.onChange('line','8');await ui.settle()
+    assert.equal(ui.matrixNodes().find(n=>n.type==='button'&&n.props.children==='已檢查').props.disabled,true)
+    ui.matrix().props.onCheckReview('review-line');await ui.settle()
+    assert.equal(ui.calls.some(c=>c[0]==='check'),false)
+    assert.match(ui.texts(),/請先儲存或還原/)
+    ui.matrix().props.onChange('line','2');await ui.settle()
+    let release;ui.api.pendingCheck=new Promise(resolve=>{release=resolve});ui.api.checkFail=true
+    ui.matrix().props.onCheckReview('review-line');ui.matrix().props.onCheckReview('review-line');await ui.settle()
+    assert.equal(ui.calls.filter(c=>c[0]==='check').length,1)
+    release();await ui.settle()
+    assert.equal(ui.matrix().props.newOrChangedLineIds.size,1);assert.match(ui.texts(),/資料已被更新/)
+  }finally{ui.close()}
+})
+
+test('red review styling has priority and checked actions remain unavailable under existing locks',async()=>{
+  const initial=reusedFixture();initial.detail=appliedResult(initial.detail)
+  initial.detail.lines[0].review_required=true
+  const ui=harness(initial)
+  try{
+    await ui.settle()
+    const card=ui.matrixNodes().find(n=>n.type==='article'&&n.key==='menu-dish')
+    assert.match(card.props.className,/needs-review/);assert.match(card.props.className,/is-reuse-new-or-changed/)
+    ui.setDetail({...ui.detail(),purchase_locked:true});await ui.settle()
+    assert.equal(ui.matrixNodes().some(n=>n.type==='button'&&n.props.children==='已檢查'),false)
+  }finally{ui.close()}
+})
+
+test('late checked response cannot overwrite a newer worksheet version already loaded',async()=>{
+  const initial=reusedFixture();initial.detail=appliedResult(initial.detail)
+  const ui=harness(initial)
+  try{
+    await ui.settle();let release
+    ui.api.pendingCheck=new Promise(resolve=>{release=resolve})
+    ui.matrix().props.onCheckReview('review-line');await ui.settle()
+    ui.setDetail({...ui.detail(),lock_version:9,notes:'newer server response'});await ui.settle()
+    release();await ui.settle()
+    assert.equal(ui.detail().lock_version,9);assert.equal(ui.detail().notes,'newer server response')
+  }finally{ui.close()}
+})
+
+test('record-only completion adopts persisted cards without claiming quantities were reused',async()=>{
+  const ui=harness(reusedFixture())
+  try{
+    await ui.settle();ui.button('沿用上一張叫貨量').props.onClick();await ui.settle()
+    const before=ui.detail(),updated={...appliedResult(before),reuse_applied_at:null,last_reuse_source_sheet_id:null}
+    ui.reuseDialog().props.onApplied(updated,reusePreview(before),'reviews');await ui.settle()
+    assert.equal(ui.matrix().props.newOrChangedLineIds.size,1)
+    assert.match(ui.texts(),/待檢查紀錄已保存，叫貨量未變更/)
+    assert.doesNotMatch(ui.texts(),/✓ 已沿用上一張叫貨量/)
+    assert.deepEqual(ui.detail().lines,before.lines)
+  }finally{ui.close()}
 })

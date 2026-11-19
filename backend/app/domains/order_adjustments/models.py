@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, func, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -37,6 +37,40 @@ class OrderingAdjustmentSheet(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
     created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     updated_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+
+
+class OrderingAdjustmentReuseReview(Base):
+    """Immutable source evidence with a separately versioned human check state."""
+    __tablename__ = "ordering_adjustment_reuse_reviews"
+    __table_args__ = (
+        UniqueConstraint("sheet_id", "batch_id", "source_menu_dish_id", name="uq_ordering_reuse_review_occurrence"),
+        CheckConstraint("status IN ('pending','checked','superseded','invalidated')", name="ck_ordering_reuse_review_status"),
+        CheckConstraint("sheet_revision >= 1 AND reuse_lock_version >= 1", name="ck_ordering_reuse_review_versions"),
+        CheckConstraint("(checked_at IS NULL) = (checked_by IS NULL) AND (status <> 'checked' OR checked_at IS NOT NULL) AND (status <> 'pending' OR checked_at IS NULL)", name="ck_ordering_reuse_review_checked_pair"),
+        CheckConstraint("jsonb_typeof(line_identities) = 'array' AND jsonb_array_length(line_identities) > 0", name="ck_ordering_reuse_review_lines"),
+        Index("ix_ordering_reuse_review_sheet_status", "sheet_id", "status"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    sheet_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("ordering_adjustment_sheets.id", ondelete="CASCADE"), nullable=False)
+    batch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    previous_sheet_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    source_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    sheet_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    reuse_lock_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_menu_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    requirement_date: Mapped[date] = mapped_column(Date, nullable=False)
+    source_meal_type_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    source_menu_dish_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    source_dish_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    line_identities: Mapped[list] = mapped_column(JSONB, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    invalidation_reason: Mapped[str | None] = mapped_column(String(40))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    updated_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    checked_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"))
 
 
 class OrderingAdjustmentLine(Base):

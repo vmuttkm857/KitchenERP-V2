@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -133,6 +133,12 @@ class OrderingAdjustmentReuseApplyRequest(OrderingAdjustmentReusePreviewRequest)
         return value
 
 
+class OrderingAdjustmentReuseReviewRequest(OrderingAdjustmentReusePreviewRequest):
+    model_config=ConfigDict(extra="forbid")
+    expected_source_fingerprint:str=Field(pattern=r"^[0-9a-f]{64}$")
+    expected_comparison_fingerprint:str=Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class OrderingAdjustmentReuseLine(BaseModel):
     status:Literal["safe_to_reuse","reference_only","no_match","ambiguous"]
     reason_codes:list[str]
@@ -151,6 +157,8 @@ class OrderingAdjustmentReusePreview(BaseModel):
     current_lock_version:int;previous_lock_version:int
     summary:dict[str,int]
     lines:list[OrderingAdjustmentReuseLine]
+    current_source_fingerprint:str|None=None
+    comparison_fingerprint:str|None=None
 
 
 class OrderingAdjustmentLinePublic(BaseModel):
@@ -170,6 +178,23 @@ class OrderingAdjustmentLinePublic(BaseModel):
     def decimal_string(self,value): return None if value is None else format(value,"f")
 
 
+class OrderingAdjustmentReuseReviewPublic(BaseModel):
+    id:uuid.UUID; batch_id:uuid.UUID; previous_sheet_id:uuid.UUID
+    source_fingerprint:str; sheet_revision:int; reuse_lock_version:int
+    source_menu_id:uuid.UUID; requirement_date:date; source_meal_type_id:uuid.UUID
+    source_menu_dish_id:uuid.UUID; source_dish_id:uuid.UUID
+    line_ids:list[uuid.UUID]
+    status:Literal['pending','checked','invalidated']
+    applicable:bool
+    invalidation_reason:str|None
+    created_at:datetime; updated_at:datetime; created_by:uuid.UUID; updated_by:uuid.UUID
+    checked_at:datetime|None; checked_by:uuid.UUID|None
+
+    @field_serializer("created_at","updated_at","checked_at")
+    def review_timestamp(self,value):
+        return None if value is None else value.astimezone(UTC).isoformat()
+
+
 class OrderingAdjustmentDetail(BaseModel):
     purchase_locked:bool
     id:uuid.UUID; baseline_snapshot_id:uuid.UUID; status:Literal["draft","confirmed","cancelled"]
@@ -179,6 +204,8 @@ class OrderingAdjustmentDetail(BaseModel):
     stale:bool; warnings:list[dict[str,Any]]
     confirmed_at:datetime|None; confirmed_by:uuid.UUID|None; created_at:datetime; updated_at:datetime
     created_by:uuid.UUID; updated_by:uuid.UUID; lines:list[OrderingAdjustmentLinePublic]
+    reuse_reviews:list[OrderingAdjustmentReuseReviewPublic]=Field(default_factory=list)
+    reuse_review_recompare_required:bool=False
 
 
 class OrderingAdjustmentSummary(BaseModel):

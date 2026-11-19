@@ -1,6 +1,6 @@
 import { apiDownload,apiRequest } from '../../api/client'
 import type {MenuAggregate} from '../menus/types'
-import type { OrderingAdjustmentBatchUpdate,OrderingAdjustmentCreateRequest,OrderingAdjustmentDetail,OrderingAdjustmentList,OrderingAdjustmentReuseApplyRequest,OrderingAdjustmentReusePreview,OrderingAdjustmentReuseRequest,OrderingAdjustmentStatus,OrderingAdjustmentSyncApplyRequest,OrderingAdjustmentSyncPreview,OrderingAdjustmentUnitConversion } from './types'
+import type { OrderingAdjustmentBatchUpdate,OrderingAdjustmentCreateRequest,OrderingAdjustmentDetail,OrderingAdjustmentList,OrderingAdjustmentReuseApplyRequest,OrderingAdjustmentReusePreview,OrderingAdjustmentReuseRequest,OrderingAdjustmentReuseReviewRequest,OrderingAdjustmentStatus,OrderingAdjustmentSyncApplyRequest,OrderingAdjustmentSyncPreview,OrderingAdjustmentUnitConversion } from './types'
 
 export interface OrderingAdjustmentListParams {page:number;pageSize:number;status?:OrderingAdjustmentStatus;startDate?:string;endDate?:string;menuId?:string}
 
@@ -54,3 +54,6 @@ export function downloadOrderingAdjustmentWeekly(sheetId:string,menuId:string){r
 
 export function previewOrderingAdjustmentReuse(sheetId:string,payload:OrderingAdjustmentReuseRequest){return apiRequest<OrderingAdjustmentReusePreview>(`/order-adjustments/${sheetId}/reuse-preview`,{method:'POST',body:JSON.stringify(payload)})}
 export function applyOrderingAdjustmentReuse(sheetId:string,payload:OrderingAdjustmentReuseApplyRequest){return apiRequest<OrderingAdjustmentDetail>(`/order-adjustments/${sheetId}/reuse`,{method:'POST',body:JSON.stringify(payload)})}
+export function checkOrderingAdjustmentReuseReview(sheetId:string,reviewId:string,lockVersion:number){return apiRequest<OrderingAdjustmentDetail>(`/order-adjustments/${sheetId}/reuse-reviews/${reviewId}/check`,{method:'POST',body:JSON.stringify({lock_version:lockVersion})})}
+
+export function recordOrderingAdjustmentReuseReviews(sheetId:string,payload:OrderingAdjustmentReuseReviewRequest){return apiRequest<OrderingAdjustmentDetail>(`/order-adjustments/${sheetId}/reuse-reviews/record`,{method:'POST',body:JSON.stringify(payload)})}

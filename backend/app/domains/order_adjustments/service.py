@@ -14,7 +14,8 @@ from app.domains.order_adjustments.exceptions import (
     OrderingAdjustmentStaleError, OrderingAdjustmentStateError, OrderingAdjustmentSyncError, OrderingAdjustmentSyncRequiredError,
     OrderingAdjustmentVersionConflictError,
 )
-from app.domains.order_adjustments.models import OrderingAdjustmentLine, OrderingAdjustmentSheet
+from app.domains.order_adjustments.models import OrderingAdjustmentLine, OrderingAdjustmentReuseReview, OrderingAdjustmentSheet
+from app.domains.order_adjustments.reuse_review import line_identity, matches_review, review_groups, same_review_set
 from app.domains.order_adjustments.export import build_adjusted_weekly_result
 from app.domains.order_adjustments.repository import OrderingAdjustmentRepository
 from app.domains.order_adjustments.reuse import build_reuse_preview
@@ -298,6 +299,17 @@ class OrderingAdjustmentService:
         data={column.name:getattr(sheet,column.name) for column in sheet.__table__.columns}
         data.update(criteria=snapshot.criteria,source_menus=snapshot.source_menus,stale=bool(warnings or any(line_state.values())),warnings=warnings)
         data["purchase_locked"]=self.repository.purchase(sheet.baseline_snapshot_id) is not None
+        data["reuse_reviews"]=[]
+        data["reuse_review_recompare_required"]=False
+        by_id={str(line.id):line for line in lines}
+        for review in self.repository.reuse_reviews(sheet_id):
+            applicable=review.status!="invalidated" and not data["stale"] and matches_review(review,sheet,by_id)
+            value={column.name:getattr(review,column.name) for column in review.__table__.columns if column.name!="line_identities"}
+            value.update(line_ids=[item["line_id"] for item in review.line_identities],applicable=applicable)
+            if not applicable:
+                value["invalidation_reason"]=review.invalidation_reason or "SOURCE_CHANGED_RECOMPARE_REQUIRED"
+                data["reuse_review_recompare_required"]=True
+            data["reuse_reviews"].append(value)
         data["lines"]=[]
         for line in lines:
             value={column.name:getattr(line,column.name) for column in line.__table__.columns}
@@ -403,6 +415,8 @@ class OrderingAdjustmentService:
                 self.repository.add(OrderingAdjustmentLine(sheet_id=sheet.id,snapshot_item_id=item_by_key[plan["row_key"]].id,adjusted_quantity=None,adjusted_unit=None,review_required=True,created_by=actor_id,updated_by=actor_id,**values))
             self.session.flush()
             for item in obsolete_items:self.repository.delete(item)
+            invalidated=self._retire_reuse_reviews(sheet.id,"invalidated",actor_id,"SOURCE_SYNCED_RECOMPARE_REQUIRED")
+            before["invalidated_reuse_review_ids"]=[str(value) for value in invalidated]
             sheet.source_fingerprint=fingerprint;sheet.updated_by=actor_id;sheet.lock_version+=1
             self.audit.record(actor_id=actor_id,action="ordering_adjustment_sync",entity_type="ordering_adjustment_sheet",entity_id=sheet.id,entity_label=f"Revision {sheet.revision}",before_data=before,after_data={"lock_version":sheet.lock_version,"source_fingerprint":fingerprint,"line_count":len(plans),"added_count":len(classified["added_keys"]),"removed_count":len(classified["removed_keys"]),"reset_count":len(resets)})
             self.session.commit()
@@ -509,7 +523,14 @@ class OrderingAdjustmentService:
         summary={status:sum(item["status"]==status for item in values) for status in ("safe_to_reuse","reference_only","no_match","ambiguous")}
         summary["no_reusable_adjustment"]=sum("NO_REUSABLE_ADJUSTMENT" in item["reason_codes"] for item in values)
         summary["no_match"]-=summary["no_reusable_adjustment"]
-        return {"current_sheet_id":current_sheet.id,"previous_sheet_id":previous_sheet.id,"current_lock_version":current_sheet.lock_version,"previous_lock_version":previous_sheet.lock_version,"summary":summary,"lines":values}
+        comparison=hash_payload({
+            "version":"reuse-comparison-v1","current_sheet_id":current_sheet.id,"previous_sheet_id":previous_sheet.id,
+            "current_lock_version":current_sheet.lock_version,"previous_lock_version":previous_sheet.lock_version,
+            "current_source_fingerprint":current_sheet.source_fingerprint,"previous_source_fingerprint":previous_sheet.source_fingerprint,
+            "menu_pairs":[pair.model_dump() for pair in menu_pairs],
+            "lines":[{name:item[name] for name in ("current_line_id","previous_line_id","status","reason_codes")} for item in values],
+        })
+        return {"current_sheet_id":current_sheet.id,"previous_sheet_id":previous_sheet.id,"current_lock_version":current_sheet.lock_version,"previous_lock_version":previous_sheet.lock_version,"summary":summary,"lines":values,"current_source_fingerprint":current_sheet.source_fingerprint,"comparison_fingerprint":comparison}
 
     def reuse_preview(self,sheet_id,data):
         if sheet_id==data.previous_sheet_id:raise OrderingAdjustmentReuseError("SAME_SHEET_NOT_ALLOWED")
@@ -549,8 +570,82 @@ class OrderingAdjustmentService:
                     line.review_required=True;line.updated_by=actor_id
                     after.append({"id":line.id,"adjusted_quantity":line.adjusted_quantity,"adjusted_unit":line.adjusted_unit,"review_required":True,"previous_line_id":item["previous_line_id"]})
             current.last_reuse_source_sheet_id=previous.id;current.reuse_applied_at=datetime.now(UTC);current.reuse_applied_by=actor_id
+            batch_id,new_reviews,retired=self._replace_reuse_review_batch(current,previous.id,review_groups(preview,by_sheet[current.id]),actor_id)
             current.lock_version+=1;current.updated_by=actor_id
-            self.audit.record(actor_id=actor_id,action="ordering_adjustment_reuse",entity_type="ordering_adjustment_sheet",entity_id=current.id,entity_label=f"Revision {current.revision}",before_data={"lock_version":data.current_lock_version,"lines":before},after_data={"lock_version":current.lock_version,"previous_sheet_id":previous.id,"lines":after})
+            self.audit.record(actor_id=actor_id,action="ordering_adjustment_reuse",entity_type="ordering_adjustment_sheet",entity_id=current.id,entity_label=f"Revision {current.revision}",before_data={"lock_version":data.current_lock_version,"lines":before,"superseded_reuse_review_ids":[str(value) for value in retired]},after_data={"lock_version":current.lock_version,"previous_sheet_id":previous.id,"lines":after,"reuse_batch_id":str(batch_id),"reuse_review_ids":new_reviews})
+            self.session.commit()
+        except Exception:self.session.rollback();raise
+        return self.detail(sheet_id)
+
+    def _replace_reuse_review_batch(self,current,previous_sheet_id,groups,actor_id):
+        retired=self._retire_reuse_reviews(current.id,"superseded",actor_id,"NEW_REUSE_BATCH")
+        batch_id=uuid.uuid4();new_reviews=[]
+        for group in groups:
+            first=group[0]
+            review=OrderingAdjustmentReuseReview(
+                id=uuid.uuid4(),sheet_id=current.id,batch_id=batch_id,previous_sheet_id=previous_sheet_id,
+                source_fingerprint=current.source_fingerprint,sheet_revision=current.revision,reuse_lock_version=current.lock_version+1,
+                source_menu_id=first.source_menu_id,requirement_date=first.requirement_date,
+                source_meal_type_id=first.source_meal_type_id,source_menu_dish_id=first.source_menu_dish_id,source_dish_id=first.source_dish_id,
+                line_identities=[line_identity(line) for line in sorted(group,key=lambda line:str(line.id))],
+                status="pending",created_by=actor_id,updated_by=actor_id,
+            )
+            self.repository.add(review);new_reviews.append(str(review.id))
+        return batch_id,new_reviews,retired
+
+    def record_reuse_reviews(self,sheet_id,data,actor_id):
+        try:
+            if sheet_id==data.previous_sheet_id:raise OrderingAdjustmentReuseError("SAME_SHEET_NOT_ALLOWED")
+            sheets=self.repository.sheets([sheet_id,data.previous_sheet_id],True);by_id={sheet.id:sheet for sheet in sheets}
+            current=by_id.get(sheet_id);previous=by_id.get(data.previous_sheet_id)
+            if not current or not previous:raise OrderingAdjustmentNotFoundError()
+            if current.lock_version!=data.current_lock_version or previous.lock_version!=data.previous_lock_version:raise OrderingAdjustmentVersionConflictError()
+            lines=self.repository.lines_for_sheets([sheet_id,data.previous_sheet_id],True);by_sheet=defaultdict(list)
+            for line in lines:by_sheet[line.sheet_id].append(line)
+            preview=self._reuse_loaded(current,previous,by_sheet[current.id],by_sheet[previous.id],data.menu_pairs,lock_source=True)
+            if (current.source_fingerprint!=data.expected_source_fingerprint
+                    or preview["comparison_fingerprint"]!=data.expected_comparison_fingerprint):
+                raise OrderingAdjustmentReuseError("REUSE_COMPARISON_CHANGED")
+            if any(item["status"]=="safe_to_reuse" for item in preview["lines"]):
+                raise OrderingAdjustmentReuseError("REUSE_QUANTITY_APPLY_REQUIRED")
+            groups=review_groups(preview,by_sheet[current.id])
+            if not groups:raise OrderingAdjustmentReuseError("REUSE_REVIEW_EMPTY")
+            existing=self.repository.reuse_reviews(current.id,True)
+            if same_review_set(existing,groups,current,previous.id):
+                self.session.rollback();return self.detail(sheet_id)
+            batch_id,new_reviews,retired=self._replace_reuse_review_batch(current,previous.id,groups,actor_id)
+            current.lock_version+=1;current.updated_by=actor_id
+            # Mark-only never writes quantity/unit, red review_required, or the
+            # sheet's quantity-reuse completion metadata.
+            self.audit.record(actor_id=actor_id,action="ordering_adjustment_reuse_reviews_record",entity_type="ordering_adjustment_sheet",entity_id=current.id,entity_label=f"Revision {current.revision}",
+                before_data={"lock_version":data.current_lock_version,"superseded_reuse_review_ids":[str(value) for value in retired]},
+                after_data={"lock_version":current.lock_version,"mode":"reviews_only","previous_sheet_id":previous.id,"previous_lock_version":data.previous_lock_version,"menu_pairs":[pair.model_dump() for pair in data.menu_pairs],"comparison_fingerprint":preview["comparison_fingerprint"],"reuse_batch_id":str(batch_id),"reuse_review_ids":new_reviews,"review_line_count":sum(len(group) for group in groups)})
+            self.session.commit()
+        except Exception:self.session.rollback();raise
+        return self.detail(sheet_id)
+
+    def _retire_reuse_reviews(self,sheet_id,status,actor_id,reason):
+        changed=[]
+        for review in self.repository.reuse_reviews(sheet_id,True):
+            if status=="invalidated" and review.status=="invalidated":continue
+            review.status=status;review.invalidation_reason=reason;review.updated_by=actor_id
+            changed.append(review.id)
+        return changed
+
+    def check_reuse_review(self,sheet_id,review_id,lock_version,actor_id):
+        try:
+            sheet,lines=self._loaded(sheet_id,True)
+            self._assert_mutable(sheet,lock_version)
+            self._assert_source_current(sheet,lines,lock_source=True)
+            review=next((item for item in self.repository.reuse_reviews(sheet_id,True) if item.id==review_id),None)
+            if review is None:raise OrderingAdjustmentNotFoundError()
+            if review.status=="invalidated" or not matches_review(review,sheet,{str(line.id):line for line in lines}):
+                raise OrderingAdjustmentReuseError("REUSE_REVIEW_SOURCE_CHANGED")
+            if review.status=="checked":
+                self.session.rollback();return self.detail(sheet_id)
+            review.status="checked";review.checked_at=datetime.now(UTC);review.checked_by=actor_id;review.updated_by=actor_id
+            sheet.lock_version+=1;sheet.updated_by=actor_id
+            self.audit.record(actor_id=actor_id,action="ordering_adjustment_reuse_review_checked",entity_type="ordering_adjustment_sheet",entity_id=sheet.id,entity_label=f"Revision {sheet.revision}",before_data={"lock_version":lock_version,"review_id":str(review.id),"status":"pending"},after_data={"lock_version":sheet.lock_version,"review_id":str(review.id),"status":"checked"})
             self.session.commit()
         except Exception:self.session.rollback();raise
         return self.detail(sheet_id)

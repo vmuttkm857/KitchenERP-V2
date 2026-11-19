@@ -88,6 +88,16 @@ export interface OrderingAdjustmentDetail extends Omit<OrderingAdjustmentSummary
   warnings:OrderingAdjustmentWarning[]
   stale:boolean
   lines:OrderingAdjustmentLine[]
+  reuse_reviews?:OrderingAdjustmentReuseReview[]
+  reuse_review_recompare_required?:boolean
+}
+
+export interface OrderingAdjustmentReuseReview {
+  id:string;batch_id:string;previous_sheet_id:string
+  source_fingerprint:string;sheet_revision:number;reuse_lock_version:number
+  source_menu_id:string;requirement_date:string;source_meal_type_id:string;source_menu_dish_id:string;source_dish_id:string
+  line_ids:string[];status:'pending'|'checked'|'invalidated';applicable:boolean;invalidation_reason:string|null
+  created_at:string;updated_at:string;created_by:string;updated_by:string;checked_at:string|null;checked_by:string|null
 }
 
 export interface OrderingAdjustmentList {items:OrderingAdjustmentSummary[];pagination:PaginationMeta}
@@ -108,9 +118,11 @@ export interface OrderingAdjustmentReuseLine {
 export interface OrderingAdjustmentReusePreview {
   current_sheet_id:string;previous_sheet_id:string;current_lock_version:number;previous_lock_version:number
   summary:Record<OrderingAdjustmentReuseStatus,number>&{no_reusable_adjustment:number};lines:OrderingAdjustmentReuseLine[]
+  current_source_fingerprint?:string|null;comparison_fingerprint?:string|null
 }
 export interface OrderingAdjustmentReuseRequest {previous_sheet_id:string;current_lock_version:number;previous_lock_version:number;menu_pairs:OrderingAdjustmentMenuPair[]}
 export interface OrderingAdjustmentReuseApplyRequest extends OrderingAdjustmentReuseRequest {selected_current_line_ids:string[]}
+export interface OrderingAdjustmentReuseReviewRequest extends OrderingAdjustmentReuseRequest {expected_source_fingerprint:string;expected_comparison_fingerprint:string}
 
 export interface OrderingAdjustmentSyncSnapshot {
   line_id?:string
