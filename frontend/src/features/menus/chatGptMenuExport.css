@@ -1,0 +1,211 @@
+.modal-panel.chatgpt-menu-export {
+  width: min(68rem, calc(100% - 2rem));
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  color: inherit;
+}
+
+.chatgpt-menu-export[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.chatgpt-menu-export[data-step="preview"] {
+  height: min(50rem, calc(100dvh - 2rem));
+}
+
+.chatgpt-menu-export::backdrop {
+  background: rgb(17 28 20 / 48%);
+}
+
+.modal-panel.chatgpt-menu-export > header,
+.modal-panel.chatgpt-menu-export > footer {
+  flex: none;
+  margin: 0;
+  padding: .9rem 1.25rem;
+}
+
+.chatgpt-menu-export > header h2 {
+  color: #214c30;
+}
+
+.chatgpt-menu-export-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1.25rem;
+  margin: .45rem 0 0;
+  padding: 0;
+  list-style: none;
+  color: #5d6b62;
+  font-size: .9rem;
+}
+
+.chatgpt-menu-export-steps [aria-current="step"] {
+  color: #214c30;
+  font-weight: 800;
+}
+
+.chatgpt-menu-export-content {
+  min-height: 0;
+  padding: 1rem 1.25rem;
+  overflow: auto;
+}
+
+.chatgpt-menu-export [hidden] {
+  display: none;
+}
+
+.chatgpt-menu-export .menu-candidate-filter-panel {
+  margin: 0 0 1rem;
+}
+
+.chatgpt-menu-export-selection {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem;
+}
+
+.chatgpt-menu-export-content h3 {
+  margin: 0 0 .45rem;
+  font-size: 1rem;
+}
+
+.chatgpt-menu-export-candidates {
+  max-height: 20rem;
+  overflow: auto;
+}
+
+.chatgpt-menu-export-candidates label:hover {
+  background: #f4f7f5;
+}
+
+.chatgpt-menu-export-candidates input,
+.chatgpt-menu-export-choice input {
+  width: auto;
+  min-width: 0;
+  accent-color: #2f6840;
+}
+
+.chatgpt-menu-export-selected {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.chatgpt-menu-export-selected legend {
+  padding: 0;
+  margin-bottom: .45rem;
+  color: #214c30;
+  font-weight: 800;
+}
+
+.chatgpt-menu-export-choice {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  border-bottom: 1px solid #e4ebe5;
+}
+
+.chatgpt-menu-export-choice label {
+  min-width: 0;
+  flex: 1;
+  padding-left: 0;
+}
+
+.chatgpt-menu-export-choice button {
+  flex: none;
+}
+
+.chatgpt-menu-export-preview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: .5rem;
+}
+
+.chatgpt-menu-export-preview h3,
+.chatgpt-menu-export-preview p {
+  margin: 0;
+}
+
+.chatgpt-menu-export-hint {
+  color: #536258;
+  font-size: .875rem;
+}
+
+.chatgpt-menu-export-content > .chatgpt-menu-export-hint:first-child {
+  margin-top: 0;
+}
+
+.chatgpt-menu-export-target {
+  overflow-wrap: anywhere;
+}
+
+.chatgpt-menu-export-preview textarea {
+  flex: 1;
+  width: 100%;
+  min-height: 8rem;
+  padding: .75rem;
+  border: 1px solid #cbd8ce;
+  border-radius: .55rem;
+  background: #f7f9f7;
+  color: inherit;
+  font: inherit;
+  line-height: 1.55;
+  resize: none;
+}
+
+.chatgpt-menu-export-copy-status:empty {
+  display: none;
+}
+
+.modal-panel.chatgpt-menu-export > footer,
+.chatgpt-menu-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem;
+}
+
+.chatgpt-menu-export-back,
+.chatgpt-menu-export > footer .chatgpt-menu-export-hint {
+  margin-right: auto;
+}
+
+.chatgpt-menu-export-link {
+  color: #214c30;
+  font-weight: 700;
+  padding: .45rem .2rem;
+}
+
+@media (max-width: 720px) {
+  .page-heading-actions:has(> .chatgpt-menu-actions) {
+    flex-wrap: wrap;
+  }
+
+  .modal-panel.chatgpt-menu-export {
+    width: calc(100% - 1rem);
+    max-height: calc(100dvh - 1rem);
+  }
+
+  .chatgpt-menu-export[data-step="preview"] {
+    height: calc(100dvh - 1rem);
+  }
+
+  .chatgpt-menu-export-selection {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  .modal-panel.chatgpt-menu-export > header,
+  .modal-panel.chatgpt-menu-export > footer,
+  .chatgpt-menu-export-content {
+    padding: .7rem .8rem;
+  }
+}

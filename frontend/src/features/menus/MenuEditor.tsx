@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { ApiError, apiDownload, apiRequest } from '../../api/client'
 import { Feedback, LoadingState } from '../../components/ui/Page'
 import { MenuMealEditorDialog } from './MenuMealEditorDialog'
+import { ChatGptMenuExportDialog } from './ChatGptMenuExportDialog'
 import { MenuColumnDialog } from './MenuColumnDialog'
 import { MenuWeekGrid } from './MenuWeekGrid'
 import { menuDishMovePayload, menuSlotsVisuallyEquivalent, mergeAuthoritativeSlotMetadata, optimisticallyInsertMenuDish } from './menuDrag'
@@ -30,7 +31,7 @@ export function MenuEditor({ menu, onClose }: { menu: Menu; onClose: () => void 
   const [showDinerCounts,setShowDinerCounts]=useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-  const [dialog, setDialog] = useState<'meal' | 'copy' | 'export' | 'production' | null>(null)
+  const [dialog, setDialog] = useState<'meal' | 'copy' | 'export' | 'chatgpt' | 'production' | null>(null)
   const [exportLayout, setExportLayout] = useState<'full' | 'grid' | 'pretty'>('full')
   const [exportFormat, setExportFormat] = useState<'xlsx' | 'pdf'>('xlsx')
   const [exportVariant, setExportVariant] = useState<'single' | 'poster'>('single')
@@ -83,7 +84,7 @@ export function MenuEditor({ menu, onClose }: { menu: Menu; onClose: () => void 
   function selectCell(date: string, meal: MealType) {
     setEditingKey(slotKey(date, meal.id)); setError('')
   }
-  function openDialog(next: 'meal' | 'copy' | 'export' | 'production') {
+  function openDialog(next: 'meal' | 'copy' | 'export' | 'chatgpt' | 'production') {
     if (next === 'copy') setCopyError(null)
     if (next === 'export') setExportError('')
     setDialog(next)
@@ -157,7 +158,8 @@ export function MenuEditor({ menu, onClose }: { menu: Menu; onClose: () => void 
   const selectedSourceMenu = sourceMenus.find(item => item.id === sourceMenu)
 
   return <section className="menu-editor-page">
-    <header className="page-header"><div><p className="eyebrow">菜單編輯</p><h1>{data.menu.name}</h1><p>{data.menu.start_date} ～ {data.menu.end_date}</p></div><div className="page-actions"><button type="button" className="secondary" aria-pressed={showDinerCounts} onClick={() => setShowDinerCounts(value => !value)}>{showDinerCounts ? '隱藏人數' : '顯示人數'}</button><button className="secondary" onClick={() => openDialog('meal')}>餐別設定</button><button className="secondary" onClick={() => openDialog('copy')}>複製菜單</button><button className="secondary" onClick={() => openDialog('export')}>匯出</button><button onClick={() => openDialog('production')}>標準食譜卡／廚房製作單</button><button className="secondary" onClick={onClose}>返回</button></div></header>
+    <header className="page-header"><div><p className="eyebrow">菜單編輯</p><h1>{data.menu.name}</h1><p>{data.menu.start_date} ～ {data.menu.end_date}</p></div><div className="page-actions"><button type="button" className="secondary" aria-pressed={showDinerCounts} onClick={() => setShowDinerCounts(value => !value)}>{showDinerCounts ? '隱藏人數' : '顯示人數'}</button><button className="secondary" onClick={() => openDialog('meal')}>餐別設定</button><button className="secondary" onClick={() => openDialog('copy')}>複製菜單</button><button className="secondary" onClick={() => openDialog('export')}>匯出</button><button type="button" className="secondary" onClick={() => openDialog('chatgpt')}>匯出給 ChatGPT</button><button onClick={() => openDialog('production')}>標準食譜卡／廚房製作單</button><button className="secondary" onClick={onClose}>返回</button></div></header>
+    {dialog === 'chatgpt' && <ChatGptMenuExportDialog key={data.menu.id} initialMenu={data.menu} onClose={() => setDialog(null)} />}
     {error && <Feedback type="error">{error}</Feedback>}{message && <Feedback type="success">{message}</Feedback>}
     {!meals.length ? <div className="state-panel">請先從「餐別設定」建立至少一個啟用餐別。</div> : <div className="menu-editor-workspace"><MenuWeekGrid dates={data.dates} meals={meals} columns={data.meal_type_columns} selectedKey={editingKey} slotFor={slotFor} onSelect={selectCell} onEditColumns={meal=>setColumnMealId(meal.id)} onMoveDish={moveMenuDish} movingDish={movingDish} showDinerCounts={showDinerCounts}/></div>}
     {columnMealId&&<MenuColumnDialog menuId={menu.id} meal={data.meal_types.find(meal=>meal.id===columnMealId)!} columns={data.meal_type_columns.filter(column=>column.menu_meal_type_id===columnMealId)} onChanged={load} onClose={()=>setColumnMealId(null)}/>}
