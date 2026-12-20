@@ -1,0 +1,79 @@
+[
+  {
+    "runtime": "CPython 3.12.0",
+    "file": "python.exe",
+    "sha256": "42AC541168E97DEDB9AABD8BE335539FC41C682E414B9E8D137B164FB68683B0",
+    "signature": "Valid",
+    "signer": "CN=Python Software Foundation, O=Python Software Foundation, L=Beaverton, S=Oregon, C=US"
+  },
+  {
+    "runtime": "CPython 3.12.0",
+    "file": "python312.dll",
+    "sha256": "E7890E38256F04EE0B55AC5276BBF3AC61392C3A3CE150BB5497B709803E17CE",
+    "signature": "Valid",
+    "signer": "CN=Python Software Foundation, O=Python Software Foundation, L=Beaverton, S=Oregon, C=US"
+  },
+  {
+    "runtime": "CPython 3.12.0",
+    "file": "vcruntime140.dll",
+    "sha256": "A8F950B4357EC12CFCCDDC9094CCA56A3D5244B95E09EA6E9A746489F2D58736",
+    "signature": "Valid",
+    "signer": "CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+  },
+  {
+    "runtime": "CPython 3.12.0",
+    "file": "vcruntime140_1.dll",
+    "sha256": "E4B533A94E02C574780E4B333FCF0889F65ED00D39E32C0FBBDA2116F185873F",
+    "signature": "Valid",
+    "signer": "CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+  },
+  {
+    "runtime": "PostgreSQL 17.11-1",
+    "file": "bin\\postgres.exe",
+    "sha256": "4125C1E963072D929F6468A449AD184B26D3BE7D97CAE3181C3D613DACE49C8D",
+    "signature": "NotSigned",
+    "signer": null
+  },
+  {
+    "runtime": "PostgreSQL 17.11-1",
+    "file": "bin\\pg_ctl.exe",
+    "sha256": "5AFDEA4F4860B52CD03CEE4C51BE5D034A51F7ED63312ACC3B6ABEE9006FA0BA",
+    "signature": "NotSigned",
+    "signer": null
+  },
+  {
+    "runtime": "PostgreSQL 17.11-1",
+    "file": "bin\\initdb.exe",
+    "sha256": "6978BDB96E1E515285EB7BBF8915C4A254644107B1FCB44917E52F707DBE798A",
+    "signature": "NotSigned",
+    "signer": null
+  },
+  {
+    "runtime": "PostgreSQL 17.11-1",
+    "file": "bin\\pg_controldata.exe",
+    "sha256": "835843F3FCF1E0B86ACEF92A815EFBCD1E17DD13FECF0474599B3A9DDF070D2A",
+    "signature": "NotSigned",
+    "signer": null
+  },
+  {
+    "runtime": "PostgreSQL 17.11-1",
+    "file": "bin\\libpq.dll",
+    "sha256": "468DDFA39ACEDB484AFFCBE7207F62970D2EA021B4E7D23EB1B2E0AF990CDED9",
+    "signature": "NotSigned",
+    "signer": null
+  },
+  {
+    "runtime": "PostgreSQL 17.11-1",
+    "file": "share\\postgres.bki",
+    "sha256": "3A4C07F17EB30D4CE2046EFEE9998B0ABB30F777FD7BDE1EE8DDBF93A4CEA892",
+    "signature": "UnknownError",
+    "signer": null
+  },
+  {
+    "runtime": "PostgreSQL 17.11-1",
+    "file": "server_license.txt",
+    "sha256": "39294F3F5B41533B307E118EE37C356F32CBC7746FC97E8B91F1B49A9068A24E",
+    "signature": "UnknownError",
+    "signer": null
+  }
+]

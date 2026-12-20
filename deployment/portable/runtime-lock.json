@@ -1,0 +1,11 @@
+{
+  "runtime_version": "win-x64-py3.12.0-pg17.11-r1",
+  "python": "3.12.0",
+  "postgresql": "17.11",
+  "platform": "windows-x64",
+  "frontend_pnpm": "11.24.0",
+  "backup_format": 1,
+  "origin": "Phase 4 SHA256SUMS, verified against Phase 5 Runtime; PostgreSQL originally from local Windows installation",
+  "files": 7205,
+  "tree_sha256": "b7b094904b7b08d1d1ed26446d15963c2f57e91742113a0472e5038bff91d753"
+}
