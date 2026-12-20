@@ -13,11 +13,11 @@ import { useMenuCandidates } from '../menus/useMenuCandidates'
 import type {MenuAggregate} from '../menus/types'
 import { applyOrderingAdjustmentReuse,applyOrderingAdjustmentSync,checkOrderingAdjustmentReuseReview,confirmOrderingAdjustment,convertOrderingAdjustmentUnits,createOrderingAdjustment,deleteOrderingAdjustment,downloadOrderingAdjustmentWeekly,getOrderingAdjustment,getOrderingAdjustmentMenuLayout,listOrderingAdjustments,previewOrderingAdjustmentReuse,previewOrderingAdjustmentSync,reopenOrderingAdjustment,recordOrderingAdjustmentReuseReviews,updateOrderingAdjustmentLines } from './api'
 import { buildAdjustmentUpdates,decimalStringsEqual,dirtyAdjustmentLineIds,editableDecimalString,initialAdjustmentUnits,initialAdjustmentValues,validateAdjustmentQuantity } from './editor'
-import { buildAdjustmentMenuMatrix } from './matrix'
+import { adjustmentDateSections,buildAdjustmentMenuMatrix,resolveAdjustmentFocus } from './matrix'
 import {pendingReuseLineIds,pendingReuseReviews,isNewOrChangedReuseLine,recordableReuseLineIds} from './reuseHighlight'
 import {canAutoApplyMealSync,captureAdjustmentScroll,prepareAdjustmentMealEdit,restoreAdjustmentScroll,validAdjustmentMealTarget} from './mealEditing'
 import type {AdjustmentMealTarget,AdjustmentScrollPosition} from './mealEditing'
-import type {AdjustmentMenuMatrix} from './matrix'
+import type {AdjustmentFocus,AdjustmentMenuMatrix} from './matrix'
 import type { ExistingAdjustmentDetail,OrderingAdjustmentDetail,OrderingAdjustmentMenuPair,OrderingAdjustmentReusePreview,OrderingAdjustmentStatus,OrderingAdjustmentSummary,OrderingAdjustmentSyncChange,OrderingAdjustmentSyncPreview,OrderingAdjustmentSyncSnapshot,OrderingAdjustmentUnitConversion } from './types'
 import { adjustmentDateRange,adjustmentStatusLabels,formatAdjustmentQuantity,staleReasonLabel } from './view'
 
@@ -152,6 +152,21 @@ function OrderingAdjustmentDetailView({detail,onDetailChange,onBack,onReview}:{d
   const matrices=useMemo(()=>detail.source_menus.map(menu=>buildAdjustmentMenuMatrix(detail.lines,menu,layouts[menu.menu_id],detail.criteria)),
     [detail.id,detail.lines,detail.source_menus,detail.criteria,layouts])
   const activeMatrix=matrices.find(matrix=>matrix.menuId===activeMenuId)??matrices[0]
+  const [focus,setFocus]=useState<AdjustmentFocus|null>(null)
+  const focusedSection=resolveAdjustmentFocus(activeMatrix,focus)
+  const scrollToSection=useRef(false)
+  function navigateView(next:AdjustmentFocus|null){
+    scrollToSection.current=Boolean(focusedSection)!==Boolean(next)
+    setFocus(next)
+  }
+  useLayoutEffect(()=>{
+    if(!scrollToSection.current)return
+    scrollToSection.current=false
+    const root=detailRoot.current
+    const heading=root?.querySelector<HTMLElement>('.ordering-focus-heading')??root
+    heading?.focus({preventScroll:true})
+    root?.scrollIntoView({block:'start'})
+  },[focus])
   function preserveScroll(){scrollToRestore.current=captureAdjustmentScroll(detailRoot.current)}
   useLayoutEffect(()=>{restoreAdjustmentScroll(detailRoot.current,scrollToRestore.current);scrollToRestore.current=null})
   useEffect(()=>()=>{syncGeneration.current++},[detail.id])
@@ -299,7 +314,8 @@ function OrderingAdjustmentDetailView({detail,onDetailChange,onBack,onReview}:{d
     finally{setExportingMenuId(null)}
   }
   const conversionCount=(conversion:OrderingAdjustmentUnitConversion)=>detail.lines.filter(line=>unitConversionSources[conversion].includes(line.effective_unit)).length
-  return <section ref={detailRoot} className={`ordering-adjustment-detail is-${detail.status}${detail.stale?' is-stale':''}`}>
+  return <section ref={detailRoot} tabIndex={-1} className={`ordering-adjustment-detail is-${detail.status}${detail.stale?' is-stale':''}${focusedSection?' is-focused':''}`}>
+    {focusedSection&&focus&&activeMatrix?<AdjustmentFocusControls matrix={activeMatrix} focus={focus} section={focusedSection} onNavigate={navigateView}/>:<>
     <PageHeader title="叫貨調整單" description="依工作順序完成調整、確認，再帶入食材需求。" actions={<button className="secondary" onClick={requestBack}>← 返回列表</button>}/>
     <WorkflowGuide active="adjustment"/>
     <div className="ordering-adjustment-summary"><div><strong>{activeMatrix?.menuName??detail.source_menus.map(menu=>menu.menu_name).join('、')}</strong><span>{activeMatrix?.dates.length?`${formatShortDate(activeMatrix.dates[0])} ～ ${formatShortDate(activeMatrix.dates.at(-1)!)}`:adjustmentDateRange(detail.criteria,detail)}</span><span><AdjustmentStatus status={detail.status}/> · Rev.{detail.revision}</span></div><small>建立：{new Date(detail.created_at).toLocaleString('zh-TW')}　最後更新：{new Date(detail.updated_at).toLocaleString('zh-TW')}</small></div>
@@ -309,18 +325,19 @@ function OrderingAdjustmentDetailView({detail,onDetailChange,onBack,onReview}:{d
       {detail.status==='draft'&&!sourceStale&&<div className="ordering-action-group"><small>批次單位換算</small><div>{(Object.keys(unitConversionLabels) as OrderingAdjustmentUnitConversion[]).map(conversion=><button className="secondary" disabled={converting||conversionCount(conversion)===0} key={conversion} onClick={()=>requestUnitConversion(conversion)}>{unitConversionLabels[conversion]}</button>)}</div></div>}
       <div className="ordering-action-group"><small>匯出與下一步</small><div><button className="secondary" disabled={detail.status==='cancelled'||sourceStale||Boolean(exportingMenuId)} onClick={requestExport}>{exportingMenuId?'下載中…':'下載 Excel'}</button>{detail.status==='draft'&&!sourceStale&&<button onClick={requestComplete}>完成叫貨調整</button>}{detail.status==='confirmed'&&<button className="secondary" disabled={reopening} onClick={()=>setReopenOpen(true)}>{reopening?'解除鎖定中…':'解除鎖定'}</button>}<button className={detail.status==='confirmed'?'':'secondary'} disabled={detail.status==='cancelled'||sourceStale} onClick={()=>onReview?.(detail)}>前往食材需求</button></div></div>
     </fieldset>
+    </>}
     {sourceStale&&<Feedback type="info"><strong>原始菜單已變更，食材尚未同步。</strong><p>下方保留同步前的食材資料，數量暫停編輯。儲存本餐後會檢查同步；需要確認或尚未完成時，可使用「同步最新菜單與食譜」。</p>{staleReasons.length>0&&<ul>{staleReasons.map(reason=><li key={reason}>{reason}</li>)}</ul>}{sourcePendingSync&&!refreshingSource&&<button className="secondary" onClick={requestReload}>重新載入來源狀態</button>}</Feedback>}
     {saveError&&<Feedback type="error">{saveError}{saveBlock&&<button type="button" className="secondary ordering-reload-action" disabled={reloading} onClick={requestReload}>{reloading?'重新載入中…':'重新載入'}</button>}</Feedback>}
     {message&&<Feedback type={refreshingSource||syncAfterMeal?'info':'success'}>{message}</Feedback>}
-    {reviewLineIds.size>0&&<div className="ordering-review-banner" role="status"><strong>{reviewLineIds.size} 項叫貨量需要確認</strong><span>請檢查紅色標示的菜色與食材，完成調整並儲存。</span></div>}
-    {newOrChangedLineIds.size>0&&<div className="ordering-reuse-new-banner" role="status"><strong>{newOrChangedLineIds.size} 項新菜／已更換食材</strong><span>請檢查標示菜色的叫貨量，儲存修改後按「已檢查」。標記會持續保存；同時有紅色需確認狀態時，優先顯示紅色。</span></div>}
+    {!focusedSection&&reviewLineIds.size>0&&<div className="ordering-review-banner" role="status"><strong>{reviewLineIds.size} 項叫貨量需要確認</strong><span>請檢查紅色標示的菜色與食材，完成調整並儲存。</span></div>}
+    {!focusedSection&&newOrChangedLineIds.size>0&&<div className="ordering-reuse-new-banner" role="status"><strong>{newOrChangedLineIds.size} 項新菜／已更換食材</strong><span>請檢查標示菜色的叫貨量，儲存修改後按「已檢查」。標記會持續保存；同時有紅色需確認狀態時，優先顯示紅色。</span></div>}
     {detail.reuse_review_recompare_required&&<Feedback type="info">沿用檢查紀錄的來源已變更，舊標記已停止套用；請完成來源同步後重新比對沿用，不會按菜名延續標記。</Feedback>}
     {!sourceStale&&detail.status==='confirmed'&&<Feedback type="info">此叫貨調整已完成確認，數量已鎖定。如需同步最新菜單與食譜，請先解除鎖定。</Feedback>}
     {!sourceStale&&detail.status==='cancelled'&&<Feedback type="info">此調整單已取消，目前僅供查看。</Feedback>}
-    {detail.source_menus.length>1&&<div className="ordering-adjustment-tabs" role="tablist" aria-label="菜單"><>{matrices.map(matrix=><button role="tab" aria-selected={matrix.menuId===activeMenuId} className={matrix.menuId===activeMenuId?'active':''} key={matrix.menuId} onClick={()=>setActiveMenuId(matrix.menuId)}>{matrix.menuName}{menuDirtyCounts[matrix.menuId]?` · ${menuDirtyCounts[matrix.menuId]}`:''}</button>)}</></div>}
+    {!focusedSection&&detail.source_menus.length>1&&<div className="ordering-adjustment-tabs" role="tablist" aria-label="菜單"><>{matrices.map(matrix=><button role="tab" aria-selected={matrix.menuId===activeMenuId} className={matrix.menuId===activeMenuId?'active':''} key={matrix.menuId} onClick={()=>setActiveMenuId(matrix.menuId)}>{matrix.menuName}{menuDirtyCounts[matrix.menuId]?` · ${menuDirtyCounts[matrix.menuId]}`:''}</button>)}</></div>}
     {layoutError&&<Feedback type="info">{layoutError}</Feedback>}
-    {layoutLoading&&Object.keys(layouts).length===0?<LoadingState label="菜單欄位載入中…"/>:!activeMatrix||!activeMatrix.meals.length?<EmptyState title="這張調整單沒有食材明細"/>:<AdjustmentWeeklyMatrix matrix={activeMatrix} values={values} units={units} dirtySet={dirtySet} reviewLineIds={reviewLineIds} newOrChangedLineIds={newOrChangedLineIds} reuseReviewIds={reuseReviewIds} onCheckReview={id=>void checkReuseReview(id)} validationErrors={validationErrors} readOnly={readOnly} saving={saving||Boolean(checkingReview)||openingMeal||refreshingSource} saveLocked={saveLocked} onChange={change} onRestore={restore} onEditMeal={detail.status==='draft'&&!detail.purchase_locked?target=>void editMeal(target):undefined} canEditMeal={target=>!mealEntryBusy&&!layoutLoading&&!layoutError&&validAdjustmentMealTarget(detail,target,layouts[target.menuId])}/>}
-    {!readOnly&&<div className="ordering-adjustment-savebar"><strong>{dirtyIds.length?`尚有 ${dirtyIds.length} 筆修改未儲存`:'目前沒有未儲存的修改'}</strong><button disabled={saving||Boolean(checkingReview)||openingMeal||refreshingSource||saveLocked||!dirtyIds.length||hasInvalid} onClick={()=>void save()}>{saving?'儲存中…':'儲存草稿'}</button></div>}
+    {layoutLoading&&Object.keys(layouts).length===0?<LoadingState label="菜單欄位載入中…"/>:!activeMatrix||!activeMatrix.meals.length?<EmptyState title="這張調整單沒有食材明細"/>:<AdjustmentWeeklyMatrix matrix={activeMatrix} key={focusedSection&&focus?`${focus.mode}:${focus.mealId}:${focusedSection.dates[0]}`:'overview'} focusedSection={focusedSection} onFocus={(mealId,date)=>navigateView({menuId:activeMatrix.menuId,mealId,date,mode:'three-day'})} values={values} units={units} dirtySet={dirtySet} reviewLineIds={reviewLineIds} newOrChangedLineIds={newOrChangedLineIds} reuseReviewIds={reuseReviewIds} onCheckReview={id=>void checkReuseReview(id)} validationErrors={validationErrors} readOnly={readOnly} saving={saving||Boolean(checkingReview)||openingMeal||refreshingSource} saveLocked={saveLocked} onChange={change} onRestore={restore} onEditMeal={detail.status==='draft'&&!detail.purchase_locked?target=>void editMeal(target):undefined} canEditMeal={target=>!mealEntryBusy&&!layoutLoading&&!layoutError&&validAdjustmentMealTarget(detail,target,layouts[target.menuId])}/>}
+    {!readOnly&&<div className="ordering-adjustment-savebar"><strong role="status">{dirtyIds.length?`尚有 ${dirtyIds.length} 筆修改未儲存`:'目前沒有未儲存的修改'}</strong><button disabled={saving||Boolean(checkingReview)||openingMeal||refreshingSource||saveLocked||!dirtyIds.length||hasInvalid} onClick={()=>void save()}>{saving?'儲存中…':'儲存草稿'}</button></div>}
     {mealTarget&&<MenuMealEditorDialog menuId={mealTarget.menuId} date={mealTarget.date} mealTypeId={mealTarget.mealTypeId} orderingAdjustmentContext={{sheet_id:detail.id,lock_version:mealTarget.lockVersion}} onSaved={(aggregate,result)=>void mealSaved(aggregate,result.changed)} onClose={()=>setMealTarget(null)}/>}
     {confirmation&&<AdjustmentConfirmDialog kind={confirmation} onCancel={()=>setConfirmation(null)} onConfirm={()=>{const action=confirmation;setConfirmation(null);if(action==='back'){clearEditorDirty();onBack()}else void reload()}}/>}
     {completeOpen&&<CompleteAdjustmentDialog busy={confirming} onCancel={()=>setCompleteOpen(false)} onConfirm={()=>void complete()}/>}
@@ -421,8 +438,32 @@ function reuseLineText(line:OrderingAdjustmentReusePreview['lines'][number]){
   return '新菜、已更換菜色或配方食材已改變，需本次重新處理'
 }
 
-function AdjustmentWeeklyMatrix({matrix,values,units,dirtySet,reviewLineIds,newOrChangedLineIds=new Set<string>(),reuseReviewIds={},onCheckReview,validationErrors,readOnly,saving,saveLocked,onChange,onRestore,onEditMeal,canEditMeal}:{matrix:AdjustmentMenuMatrix;values:Record<string,string>;units:Record<string,string>;dirtySet:Set<string>;reviewLineIds:Set<string>;newOrChangedLineIds?:Set<string>;reuseReviewIds?:Record<string,string>;onCheckReview?:(reviewId:string)=>void;validationErrors:Record<string,string|null>;readOnly:boolean;saving:boolean;saveLocked:boolean;onChange:(lineId:string,value:string)=>void;onRestore:(line:OrderingAdjustmentDetail['lines'][number])=>void;onEditMeal?:(target:AdjustmentMealTarget)=>void;canEditMeal:(target:AdjustmentMealTarget)=>boolean}){
-  return <div className="ordering-adjustment-matrix"><table><thead><tr><th className="matrix-meal-heading">餐別</th><th className="matrix-column-heading">菜單欄位</th>{matrix.dates.map(date=><th key={date}>{formatDate(date)}</th>)}</tr></thead><tbody>{matrix.meals.flatMap((meal,mealIndex)=>meal.rows.map((row,rowIndex)=><tr className={`ordering-meal-row ${mealSectionTone(mealIndex)}${rowIndex===0?' ordering-meal-row-start':''}${rowIndex===meal.rows.length-1?' ordering-meal-row-end':''}`} data-meal-id={meal.id} data-meal-index={mealIndex} key={`${meal.id}:${rowIndex}`}>{rowIndex===0&&<th className="matrix-meal-cell" rowSpan={meal.rows.length}>{meal.name}</th>}<th className="matrix-column-cell">{row.label}</th>{matrix.dates.map(date=><td key={date}>{rowIndex===0&&onEditMeal&&<div className="ordering-meal-edit-entry"><button type="button" className="secondary compact" disabled={!canEditMeal({menuId:matrix.menuId,date,mealTypeId:meal.id})} title="編輯本餐" aria-label={`編輯本餐：${matrix.menuName} ${date} ${meal.name}`} onClick={()=>onEditMeal({menuId:matrix.menuId,date,mealTypeId:meal.id})}><span aria-hidden="true">✎</span><span className="sr-only">編輯本餐</span></button></div>}<div className="ordering-adjustment-cell">{(row.cells[date]??[]).map(dish=>{const dishNeedsReview=dish.lines.some(line=>reviewLineIds.has(line.id)),dishNewOrChanged=dish.lines.some(line=>newOrChangedLineIds.has(line.id));return <article className={`ordering-adjustment-cell-dish${dishNeedsReview?' needs-review':''}${dishNewOrChanged?' is-reuse-new-or-changed':''}`} key={dish.id}><header><strong>{dish.name}</strong><span>{dish.dinerCount} 人</span>{dishNeedsReview&&<b className="ordering-review-badge">需確認</b>}{dishNewOrChanged&&<b className="ordering-reuse-new-badge">新菜／已更換</b>}</header>{dish.lines.map(line=>{
+function AdjustmentFocusControls({matrix,focus,section,onNavigate}:{matrix:AdjustmentMenuMatrix;focus:AdjustmentFocus;section:NonNullable<ReturnType<typeof resolveAdjustmentFocus>>;onNavigate:(focus:AdjustmentFocus|null)=>void}){
+  const lastDate=section.dates.at(-1)!
+  return <header className="ordering-focus-toolbar">
+    <div className="ordering-focus-title">
+      <button type="button" className="secondary" onClick={()=>onNavigate(null)}>← 返回整週總覽</button>
+      <div><p>{matrix.menuName}</p><h1 tabIndex={-1} className="ordering-focus-heading">{matrix.meals[section.mealIndex].name} · {formatDate(section.dates[0])}{section.dates.length>1?` ～ ${formatDate(lastDate)}`:''}</h1></div>
+    </div>
+    <div className="ordering-focus-controls">
+      <label>顯示模式<select value={focus.mode} onChange={event=>onNavigate({...focus,mode:event.target.value==='day'?'day':'three-day'})}><option value="three-day">三日放大編輯</option><option value="day">單日放大編輯</option></select></label>
+      <label>餐期<select value={focus.mealId} onChange={event=>onNavigate({...focus,mealId:event.target.value})}>{matrix.meals.map(meal=><option value={meal.id} key={meal.id}>{meal.name}</option>)}</select></label>
+      <label>日期<select value={focus.date} onChange={event=>onNavigate({...focus,date:event.target.value})}>{matrix.dates.map(date=><option value={date} key={date}>{formatDate(date)}</option>)}</select></label>
+      <div className="ordering-focus-navigation" aria-label="日期區段">
+        <button type="button" className="secondary" disabled={!section.previousDate} onClick={()=>{if(section.previousDate)onNavigate({...focus,date:section.previousDate})}}>← 上一段</button>
+        <button type="button" className="secondary" disabled={!section.nextDate} onClick={()=>{if(section.nextDate)onNavigate({...focus,date:section.nextDate})}}>下一段 →</button>
+      </div>
+    </div>
+  </header>
+}
+
+function AdjustmentWeeklyMatrix({matrix,focusedSection,onFocus,values,units,dirtySet,reviewLineIds,newOrChangedLineIds=new Set<string>(),reuseReviewIds={},onCheckReview,validationErrors,readOnly,saving,saveLocked,onChange,onRestore,onEditMeal,canEditMeal}:{matrix:AdjustmentMenuMatrix;focusedSection:ReturnType<typeof resolveAdjustmentFocus>;onFocus:(mealId:string,date:string)=>void;values:Record<string,string>;units:Record<string,string>;dirtySet:Set<string>;reviewLineIds:Set<string>;newOrChangedLineIds?:Set<string>;reuseReviewIds?:Record<string,string>;onCheckReview?:(reviewId:string)=>void;validationErrors:Record<string,string|null>;readOnly:boolean;saving:boolean;saveLocked:boolean;onChange:(lineId:string,value:string)=>void;onRestore:(line:OrderingAdjustmentDetail['lines'][number])=>void;onEditMeal?:(target:AdjustmentMealTarget)=>void;canEditMeal:(target:AdjustmentMealTarget)=>boolean}){
+  const dates=focusedSection?.dates??matrix.dates
+  const sections=focusedSection?[]:adjustmentDateSections(matrix.dates)
+  return <div className={`ordering-adjustment-matrix${focusedSection?' is-focused':''}`}><table><thead><tr>{!focusedSection&&<th className="matrix-meal-heading">餐別</th>}<th className="matrix-column-heading">菜單欄位</th>{dates.map(date=><th key={date} className="matrix-date-heading" scope="col"><time dateTime={date}>{formatDate(date)}</time></th>)}</tr></thead><tbody>{matrix.meals.flatMap((meal,mealIndex)=>focusedSection&&mealIndex!==focusedSection.mealIndex?[]:meal.rows.map((row,rowIndex)=><tr className={`ordering-meal-row ${mealSectionTone(mealIndex)}${rowIndex===0?' ordering-meal-row-start':''}${rowIndex===meal.rows.length-1?' ordering-meal-row-end':''}`} data-meal-id={meal.id} data-meal-index={mealIndex} key={`${meal.id}:${rowIndex}`}>{!focusedSection&&rowIndex===0&&<th className="matrix-meal-cell" rowSpan={meal.rows.length} scope="rowgroup"><div className="ordering-meal-focus-entry"><strong>{meal.name}</strong>{sections.length>0&&<small>放大編輯</small>}{sections.map(section=>{
+    const first=section[0],last=section.at(-1)!,label=first===last?formatShortDate(first):`${formatShortDate(first)}–${formatShortDate(last)}`
+    return <button type="button" className="secondary compact" aria-label={`放大編輯 ${meal.name} ${label}`} key={first} onClick={()=>onFocus(meal.id,first)}>{label}</button>
+  })}</div></th>}<th className="matrix-column-cell" scope="row">{row.label}</th>{dates.map(date=><td key={date}>{rowIndex===0&&onEditMeal&&<div className="ordering-meal-edit-entry"><button type="button" className="secondary compact" disabled={!canEditMeal({menuId:matrix.menuId,date,mealTypeId:meal.id})} title="編輯本餐" aria-label={`編輯本餐：${matrix.menuName} ${date} ${meal.name}`} onClick={()=>onEditMeal({menuId:matrix.menuId,date,mealTypeId:meal.id})}><span aria-hidden="true">✎</span><span className="sr-only">編輯本餐</span></button></div>}<div className="ordering-adjustment-cell">{(row.cells[date]??[]).map(dish=>{const dishNeedsReview=dish.lines.some(line=>reviewLineIds.has(line.id)),dishNewOrChanged=dish.lines.some(line=>newOrChangedLineIds.has(line.id));return <article className={`ordering-adjustment-cell-dish${dishNeedsReview?' needs-review':''}${dishNewOrChanged?' is-reuse-new-or-changed':''}`} key={dish.id}><header><strong>{dish.name}</strong><span>{dish.dinerCount} 人</span>{dishNeedsReview&&<b className="ordering-review-badge">需確認</b>}{dishNewOrChanged&&<b className="ordering-reuse-new-badge">新菜／已更換</b>}</header>{dish.lines.map(line=>{
     const persistedAdjusted=line.adjusted_quantity!==null,dirty=dirtySet.has(line.id),error=dirty?validationErrors[line.id]:null
     const actual=values[line.id]??editableDecimalString(line.effective_quantity),actualUnit=units[line.id]??line.effective_unit,showRestore=!decimalStringsEqual(actual,line.system_quantity)||actualUnit!==line.system_unit||dirty
     const needsReview=reviewLineIds.has(line.id)
@@ -455,4 +496,4 @@ function orderingActionError(error:unknown,fallback:string){
 }
 
 function formatShortDate(value:string){const [,month,day]=value.split('-');return `${String(Number(month)).padStart(2,'0')}/${String(Number(day)).padStart(2,'0')}`}
-function formatDate(value:string){const date=new Date(`${value}T00:00:00+08:00`);const weekday=['日','一','二','三','四','五','六'][date.getDay()];return `${formatShortDate(value)}（${weekday}）`}
+function formatDate(value:string){const date=new Date(`${value}T00:00:00Z`);const weekday=['日','一','二','三','四','五','六'][date.getUTCDay()];return `${formatShortDate(value)}（${weekday}）`}

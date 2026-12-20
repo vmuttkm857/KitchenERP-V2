@@ -77,7 +77,7 @@ function harness(initial=fixture(),memoize=true){
   let hooks=[],index=0,pending=[],tree,props,unmounted=false,exports
   const calls=[],matrixBuilds=[],api={saveFail:false,refreshFail:false,previewFail:false,syncFail:null,pendingSave:null,pendingPreview:null,pendingSync:null,preview:null,detail:structuredClone(initial.detail),layouts:initial.layouts}
   const scroll={scrollLeft:640,scrollTop:320},viewport={scrollX:0,scrollY:470,scrollTo(x,y){this.scrollX=x;this.scrollY=y}}
-  const root={querySelector:()=>scroll}
+  const root={querySelector:selector=>selector==='.ordering-adjustment-matrix'?scroll:null,focus(){},scrollIntoView(){}}
   class ApiError extends Error{constructor(status,detail){super('API failed');this.status=status;this.detail=detail}}
   const equal=(a,b)=>a&&b&&a.length===b.length&&a.every((value,i)=>Object.is(value,b[i]))
   const render=()=>{if(unmounted)return;index=0;pending=[];tree=exports.OrderingAdjustmentDetailView(props);tree.props.ref.current=root;const effects=pending;pending=[];effects.forEach(run=>run())}
@@ -135,6 +135,7 @@ function harness(initial=fixture(),memoize=true){
     completeDialog:()=>nodes(tree).find(node=>node.type?.name==='CompleteAdjustmentDialog'),
     button:label=>nodes(tree).find(node=>node.type==='button'&&text(node)===label),
     texts:()=>text(tree),
+    focusControls:()=>{const controls=nodes(tree).find(node=>node.type?.name==='AdjustmentFocusControls');return controls&&nodes(controls.type(controls.props))},
     matrixNodes(){return nodes(exports.AdjustmentWeeklyMatrix(this.matrix().props))},
     close(){unmounted=true;hooks.forEach(hook=>hook?.cleanup?.())},
   }
@@ -745,4 +746,70 @@ test('record-only completion adopts persisted cards without claiming quantities 
     assert.doesNotMatch(ui.texts(),/✓ 已沿用上一張叫貨量/)
     assert.deepEqual(ui.detail().lines,before.lines)
   }finally{ui.close()}
+})
+
+
+test('focused view restores draft quantities, units and review colors across dates and custom meals, and saves every edited row',async ()=>{
+  const data=fixture(),original=data.detail.lines[0]
+  const breakfast={...original,id:'breakfast-line',source_line_key:'breakfast-key',source_menu_dish_id:'breakfast-dish',source_meal_type_id:'custom-meal',meal_type_name_snapshot:'早班加餐',meal_type_sort_order_snapshot:0,review_required:true,adjusted_quantity:'5',adjusted_unit:'g',effective_quantity:'5',effective_unit:'g'}
+  const later={...original,id:'later-line',source_line_key:'later-key',source_menu_dish_id:'later-dish',requirement_date:'2026-09-05'}
+  data.detail.lines.push(breakfast,later)
+  data.detail.reuse_reviews=[{id:'review',status:'pending',applicable:true,sheet_revision:1,reuse_lock_version:1,source_fingerprint:data.detail.source_fingerprint,line_ids:[original.id],source_menu_id:original.source_menu_id,source_meal_type_id:original.source_meal_type_id,source_menu_dish_id:original.source_menu_dish_id,source_dish_id:original.source_dish_id,requirement_date:original.requirement_date}]
+  const ui=harness(data)
+  const button=(nodes,label)=>nodes.find(node=>node.type==='button'&&node.props.children===label)
+  const choose=async(index,value)=>{ui.focusControls().filter(node=>node.type==='select')[index].props.onChange({target:{value}});await ui.settle()}
+  const input=()=>ui.matrixNodes().find(node=>node.type==='input')
+  const change=async value=>{input().props.onChange({target:{value}});await ui.settle()}
+  try{
+    await ui.settle()
+    const startCalls=ui.calls.length
+    assert.equal(ui.matrix().props.focusedSection,null)
+    ui.matrixNodes().find(node=>node.props['aria-label']==='放大編輯 早班加餐 09/01–09/03').props.onClick()
+    await ui.settle()
+    assert.equal(ui.matrix().props.focusedSection.dates.join(','),'2026-09-01,2026-09-02,2026-09-03')
+    assert.ok(ui.matrixNodes().some(node=>node.props.className==='ordering-review-badge'))
+    button(ui.matrixNodes(),'恢復').props.onClick()
+    await ui.settle()
+    await change('3.25')
+    await choose(1,'meal-a')
+    assert.ok(ui.matrixNodes().some(node=>node.props.className==='ordering-reuse-new-badge'))
+    await change('7')
+    button(ui.focusControls(),'下一段 →').props.onClick()
+    await ui.settle()
+    await choose(2,'2026-09-05')
+    await choose(0,'day')
+    assert.equal(ui.matrix().props.focusedSection.dates.join(','),'2026-09-05')
+    assert.equal(input().props.value,'2')
+    await change('11')
+    await choose(1,'custom-meal')
+    await choose(2,day)
+    assert.equal(input().props.value,'3.25')
+    assert.equal(ui.matrix().props.units[breakfast.id],'kg')
+    assert.equal(ui.matrix().props.dirtySet.size,3)
+    assert.ok(ui.matrixNodes().some(node=>node.props.className==='ordering-review-badge'))
+    assert.deepEqual(ui.calls.slice(startCalls),[])
+    ui.button('儲存草稿').props.onClick()
+    await ui.settle()
+    const [,sheet,payload]=ui.calls.find(call=>call[0]==='save')
+    assert.equal(sheet,'sheet')
+    assert.deepEqual(JSON.parse(JSON.stringify(payload)),{lock_version:1,lines:[
+      {id:'line',adjusted_quantity:'7',adjusted_unit:'kg'},
+      {id:'breakfast-line',adjusted_quantity:'3.25',adjusted_unit:'kg'},
+      {id:'later-line',adjusted_quantity:'11',adjusted_unit:'kg'},
+    ]})
+    assert.equal(ui.matrix().props.dirtySet.size,0)
+    button(ui.focusControls(),'← 返回整週總覽').props.onClick()
+    await ui.settle()
+    assert.equal(ui.matrix().props.focusedSection,null)
+  }finally{ui.close()}
+})
+
+test('date sections follow actual menu dates, including gaps, partial sections and dates beyond one week',()=>{
+  const dates=['2026-12-29','2026-12-30','2027-01-01','2027-01-04','2027-01-05','2027-01-06','2027-01-08','2027-01-09']
+  const data={menuId:'menu',menuName:'Menu',dates,meals:[{id:'custom-id',name:'點心',rows:[]}]}
+  const focus={menuId:'menu',mealId:'custom-id',date:dates[7],mode:'three-day'}
+  assert.deepEqual(matrix.adjustmentDateSections(dates),[dates.slice(0,3),dates.slice(3,6),dates.slice(6)])
+  assert.deepEqual(matrix.resolveAdjustmentFocus(data,focus),{mealIndex:0,dates:dates.slice(6),previousDate:dates[3],nextDate:undefined})
+  assert.deepEqual(matrix.resolveAdjustmentFocus(data,{...focus,mode:'day'}).dates,[dates[7]])
+  for(const invalid of [{mealId:'unknown'},{date:'2027-01-07'},{menuId:'another-menu'}])assert.equal(matrix.resolveAdjustmentFocus(data,{...focus,...invalid}),null)
 })

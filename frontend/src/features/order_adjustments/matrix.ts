@@ -69,3 +69,26 @@ export function buildAdjustmentMenuMatrix(allLines:OrderingAdjustmentLine[],menu
   }
   return {menuId:menu.menu_id,menuName:menu.menu_name,dates,meals:mealSeeds}
 }
+
+export interface AdjustmentFocus {
+  menuId:string
+  mealId:string
+  date:string
+  mode:'three-day'|'day'
+}
+
+export function adjustmentDateSections(dates:readonly string[],size:1|3=3):string[][] {
+  const sections:string[][]=[]
+  for(let index=0;index<dates.length;index+=size)sections.push(dates.slice(index,index+size))
+  return sections
+}
+
+export function resolveAdjustmentFocus(matrix:AdjustmentMenuMatrix|undefined,focus:AdjustmentFocus|null){
+  if(!matrix||!focus||focus.menuId!==matrix.menuId||!matrix.dates.length)return null
+  const mealIndex=matrix.meals.findIndex(meal=>meal.id===focus.mealId)
+  if(mealIndex<0)return null
+  const sections=adjustmentDateSections(matrix.dates,focus.mode==='day'?1:3)
+  const index=sections.findIndex(dates=>dates.includes(focus.date))
+  if(index<0)return null
+  return {mealIndex,dates:sections[index],previousDate:sections[index-1]?.[0],nextDate:sections[index+1]?.[0]}
+}
