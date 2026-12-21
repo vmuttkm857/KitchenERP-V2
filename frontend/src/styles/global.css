@@ -423,7 +423,9 @@ button.category-color-choice:focus-visible { outline:3px solid #285b38; outline-
 .ordering-focus-controls{align-items:end}
 .ordering-focus-controls label{min-width:8rem}
 .ordering-focus-navigation{margin-inline-start:auto}
-.ordering-adjustment-matrix.is-focused{max-height:none}
+.ordering-adjustment-matrix.is-focused{max-height:none;max-width:90rem}
+.ordering-adjustment-matrix.is-focused[data-visible-days="2"]{max-width:68rem}
+.ordering-adjustment-matrix.is-focused[data-visible-days="1"]{max-width:56rem}
 .ordering-adjustment-matrix.is-focused table{min-width:0;table-layout:fixed}
 .ordering-adjustment-matrix.is-focused .matrix-column-heading,
 .ordering-adjustment-matrix.is-focused .matrix-column-cell{
@@ -432,10 +434,24 @@ button.category-color-choice:focus-visible { outline:3px solid #285b38; outline-
 .ordering-adjustment-matrix.is-focused .matrix-date-heading{min-width:0;font-size:1.0625rem}
 .ordering-adjustment-matrix.is-focused td{padding:.65rem}
 .ordering-adjustment-matrix.is-focused .ordering-adjustment-cell-dish>header strong{font-size:1rem}
-.ordering-adjustment-matrix.is-focused .ordering-adjustment-cell-line{font-size:1rem;padding:.55rem .65rem}
+.ordering-adjustment-matrix.is-focused .ordering-adjustment-cell-line{
+  container-type:inline-size;font-size:1rem;padding:.55rem .65rem;
+}
 .ordering-adjustment-matrix.is-focused .ordering-adjustment-cell-quantity{
-  grid-template-columns:minmax(0,max-content) auto minmax(6.75rem,10rem) minmax(0,max-content);
-  gap:.45rem;
+  grid-template-columns:5.5rem max-content 10rem minmax(0,max-content);
+  inline-size:fit-content;max-inline-size:100%;gap:.4rem;
+}
+.ordering-adjustment-matrix.is-focused .ordering-adjustment-cell-quantity:has(>b){
+  grid-template-columns:5.5rem max-content minmax(2.25rem,max-content) minmax(0,max-content);
+}
+.ordering-adjustment-matrix.is-focused .ordering-adjustment-cell-quantity>span:first-child{text-align:right}
+@container (max-width:18.75rem){
+  .ordering-adjustment-matrix.is-focused .ordering-adjustment-cell-quantity,
+  .ordering-adjustment-matrix.is-focused .ordering-adjustment-cell-quantity:has(>b){
+    grid-template-columns:minmax(0,1fr) minmax(0,30%);
+    width:min(100%,14rem);
+  }
+  .ordering-adjustment-matrix.is-focused .ordering-adjustment-cell-quantity>span:first-child{text-align:start}
 }
 .ordering-adjustment-matrix.is-focused .ordering-adjustment-cell-quantity input{min-height:2.75rem;padding:.45rem .55rem}
 .ordering-adjustment-detail.is-focused .ordering-adjustment-savebar button{min-height:2.75rem}
@@ -447,8 +463,9 @@ button.category-color-choice:focus-visible { outline:3px solid #285b38; outline-
 }
 @media(max-width:760px){
   .ordering-focus-navigation{margin-inline-start:0}
-  .ordering-adjustment-matrix.is-focused table{table-layout:auto}
-  .ordering-adjustment-matrix.is-focused .matrix-date-heading{min-width:13.5rem}
+  .ordering-adjustment-matrix.is-focused .matrix-column-heading,
+  .ordering-adjustment-matrix.is-focused .matrix-column-cell{width:3.75rem;overflow-wrap:anywhere}
+  .ordering-adjustment-matrix.is-focused th,.ordering-adjustment-matrix.is-focused td{padding:.35rem}
 }
 
 .ordering-adjustment-filters{display:flex;align-items:end;gap:.65rem;flex-wrap:wrap;margin-bottom:1rem}.ordering-adjustment-filters label{min-width:10rem}.ordering-adjustment-list{min-width:66rem}.ordering-adjustment-list-actions{display:flex;align-items:center;justify-content:flex-end;gap:.4rem;white-space:nowrap}.ordering-adjustment-status{display:inline-flex;align-items:center;padding:.22rem .55rem;border-radius:999px;font-size:.82rem;font-weight:800;white-space:nowrap}.ordering-adjustment-status.is-draft{color:#76520c;background:#fff1c9}.ordering-adjustment-status.is-confirmed{color:#245f36;background:#e6f4e9}.ordering-adjustment-status.is-cancelled{color:#68736c;background:#edf0ed}.ordering-adjustment-status.is-stale{color:#8a2d22;background:#fbe8e5}.ordering-delete-summary{display:grid;gap:.5rem;margin:0}.ordering-delete-summary>div{display:grid;grid-template-columns:6rem minmax(0,1fr);gap:.75rem}.ordering-delete-summary dt{color:#657269;font-weight:750}.ordering-delete-summary dd{margin:0;font-weight:650}
