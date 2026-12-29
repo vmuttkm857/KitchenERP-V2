@@ -1,6 +1,6 @@
 """Write barrier and durable database/attachment pointer for shared backup operations."""
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import ctypes
 from dataclasses import replace
 from datetime import datetime, UTC
@@ -22,6 +22,7 @@ from .archive import MAX_BYTES, ArchiveError, direct, file_info, media_info, req
 from .core import REVISION, backup, compatible, db_contract, restore_synthetic
 from .custom_backup import inspect_custom, is_custom_archive, restore_custom
 from .evidence import missing_image_references, revision, verify_image_references
+from .switch_lock import restore_switch_lock
 
 BASELINE = "debe6b440ca47912dc4d53ef7a752d382fe44682"
 BUILD = {"frontend_commit": BASELINE, "backend_commit": BASELINE}
@@ -319,9 +320,18 @@ class WebTransfer:
         self.audit("upload_verified", actor, booking)
         return details | {"id": item, "missing_media": len(missing), "compatible": True}
 
+    @contextmanager
+    def lock_restore_switch(self):
+        with ExitStack() as stack:
+            try:
+                stack.enter_context(restore_switch_lock(self.root))
+            except TimeoutError:
+                raise TransferConflict("資料庫正在執行排程備份，請稍後再試。") from None
+            yield
+
     def restore(self, archive, actor, *, expected_id=None, confirmation=None, historical=False,
                 expected_missing=(), acknowledge_missing=False):
-        with self.gate.drain(), self.scratch() as work:
+        with self.lock_restore_switch(), self.gate.drain(), self.scratch() as work:
             if confirmation:
                 require(file_info(archive)["sha256"] == confirmation, "上傳檔案已變更。")
             custom = not historical and is_custom_archive(archive)
