@@ -1,0 +1,46 @@
+.data-backups {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+}
+
+.data-backups > .backup-panel {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+  padding: 1.15rem;
+  border: 1px solid #dce4de;
+  border-radius: .65rem;
+}
+
+.backup-panel h2,
+.backup-panel p {
+  margin: 0;
+}
+
+.backup-actions,
+.backup-history-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .55rem;
+}
+
+.backup-history-row {
+  padding: .65rem 0;
+  border-top: 1px solid #e1e8e3;
+}
+
+.backup-history-row > span {
+  flex: 1 1 17rem;
+  overflow-wrap: anywhere;
+}
+
+.backup-panel input[type="file"] {
+  max-width: 100%;
+}
+
+.data-backups .modal-panel form {
+  display: grid;
+  gap: .8rem;
+}

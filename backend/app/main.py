@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 import uuid
 
@@ -76,6 +77,12 @@ def create_app() -> FastAPI:
         allow_headers=["Authorization", "Content-Type"],
     )
     application.include_router(api_v1_router, prefix="/api/v1")
+    if settings.app_env == "production" and os.getenv("KITCHENERP_BACKUP_ROOT"):
+        from app.db.session import engine
+        from app.domains.data_backups.platform import UbuntuPlatform
+        from app.domains.data_backups.runtime import attach_backup_routes
+
+        attach_backup_routes(application, UbuntuPlatform(settings), settings, engine)
     return application
 
 

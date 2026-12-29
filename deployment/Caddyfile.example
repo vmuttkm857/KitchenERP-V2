@@ -1,8 +1,21 @@
 {$ERP_DOMAIN} {
     encode zstd gzip
 
-    request_body {
+    @backup_upload {
+        method POST
+        path /api/v1/data-backups/upload
+    }
+    @standard_body {
+        not {
+            method POST
+            path /api/v1/data-backups/upload
+        }
+    }
+    request_body @standard_body {
         max_size 10MB
+    }
+    request_body @backup_upload {
+        max_size {$BACKUP_UPLOAD_LIMIT:10MB}
     }
 
     handle /api/* {

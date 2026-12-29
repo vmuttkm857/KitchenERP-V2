@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "KitchenERP V2 API"
-    app_env: Literal["development", "test", "production", "portable"] = "development"
+    app_env: Literal["development", "test", "production", "portable", "windows_native"] = "development"
     app_version: str = "0.1.0"
     database_url: str = "postgresql+psycopg://kitchenerp@localhost:5432/kitchenerp_v2"
     test_database_url: str | None = None
@@ -47,7 +47,7 @@ class Settings(BaseSettings):
             raise ValueError("DATABASE_URL must point to PostgreSQL")
         if self.jwt_secret is not None and len(self.jwt_secret.get_secret_value()) < 32:
             raise ValueError("JWT_SECRET must contain at least 32 characters")
-        if self.app_env == "portable":
+        if self.app_env in {"portable", "windows_native"}:
             self.validate_portable_settings()
         if self.app_env == "production":
             missing = [name for name in ("DATABASE_URL", "JWT_SECRET", "CORS_ORIGINS", "MEDIA_ROOT") if not os.getenv(name)]
@@ -70,10 +70,12 @@ class Settings(BaseSettings):
             "DATABASE_URL", "JWT_SECRET", "CORS_ORIGINS", "MEDIA_ROOT", "REFRESH_COOKIE_NAME",
             "REFRESH_COOKIE_SAMESITE",
         )
-        if os.getenv("APP_ENV") != "portable" or any(not os.getenv(name) for name in required):
+        if os.getenv("APP_ENV") != self.app_env or any(not os.getenv(name) for name in required):
             raise ValueError("Portable requires explicit process environment settings")
         if any(name.upper().startswith("PG") for name in os.environ):
             raise ValueError("Portable does not accept inherited libpq environment settings")
+        deployment = "windows" if self.app_env == "windows_native" else "portable"
+        cookie_prefix = "kitchenerp_native_" if deployment == "windows" else "kitchenerp_portable_"
         try:
             database = make_url(self.database_url)
             port = database.port
@@ -83,9 +85,9 @@ class Settings(BaseSettings):
             database.drivername == "postgresql+psycopg"
             and database.host == "127.0.0.1"
             and port is not None and 1024 <= port <= 65535 and port != 5432
-            and database.username == "kitchenerp_portable_owner"
+            and database.username == f"kitchenerp_{deployment}_owner"
             and database.password
-            and database.database == "kitchenerp_portable"
+            and database.database == f"kitchenerp_{deployment}"
             and not database.query
         ):
             raise ValueError("Portable requires an independent loopback PostgreSQL database")
@@ -102,15 +104,15 @@ class Settings(BaseSettings):
         if (
             self.jwt_secret is None or self.db_echo or self.test_database_url is not None
             or self.refresh_cookie_samesite != "strict"
-            or not self.refresh_cookie_name.startswith("kitchenerp_portable_")
-            or len(self.refresh_cookie_name) == len("kitchenerp_portable_")
+            or not self.refresh_cookie_name.startswith(cookie_prefix)
+            or len(self.refresh_cookie_name) == len(cookie_prefix)
         ):
             raise ValueError("Portable security settings are incomplete")
 
 
 @lru_cache
 def get_settings() -> Settings:
-    if os.getenv("APP_ENV") == "portable":
+    if os.getenv("APP_ENV") in {"portable", "windows_native"}:
         try:
             return Settings(_env_file=None)
         except (ValidationError, ValueError) as exc:

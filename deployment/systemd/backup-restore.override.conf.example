@@ -1,0 +1,8 @@
+# Optional drop-in for the existing kitchenerp-backend unit after deployment approval.
+# Adjust the paths to the service's verified WorkingDirectory and EnvironmentFile.
+[Service]
+EnvironmentFile=/etc/kitchenerp/backup-restore.env
+ExecStart=
+ExecStart=/opt/kitchenerp/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips=127.0.0.1
+ReadWritePaths=/var/lib/kitchenerp/backup-restore
+TimeoutStopSec=700

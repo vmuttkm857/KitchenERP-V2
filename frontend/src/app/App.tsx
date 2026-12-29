@@ -24,6 +24,7 @@ import { PostpartumChangeSheetPage } from '../features/postpartum/PostpartumChan
 import { PostpartumCateringOverviewPage } from '../features/postpartum/PostpartumCateringOverviewPage'
 import { RecipeEditor } from '../features/recipes/RecipeEditor'
 import { ProductionProfilePage } from '../features/production/ProductionProfilePage'
+import { DataBackupsPage } from '../features/data_backups/DataBackupsPage'
 import { PerformanceDiagnosticsPage } from '../features/diagnostics/PerformanceDiagnosticsPage'
 import { RequirementsPage } from '../features/requirements/RequirementsPage'
 import { SnapshotsPage } from '../features/snapshots/SnapshotsPage'
@@ -32,14 +33,14 @@ import { ChangePasswordDialog, UsersPage } from '../features/users/UsersPage'
 import { markPageMounted,setDiagnosticAdminAccess,startPageObservation } from '../monitoring/performanceMonitor'
 import { NavigationBlockerProvider, useNavigationBlocker } from './NavigationBlocker'
 
-type Page='categories'|'suppliers'|'ingredients'|'nutrition'|'dishes'|'recipe'|'production-profile'|'menus'|'menu-editor'|'menu-import-review'|'postpartum'|'postpartum-restrictions'|'postpartum-menu-source'|'postpartum-conflicts'|'postpartum-change-sheet'|'postpartum-catering-overview'|'requirements'|'order-adjustments'|'snapshots'|'purchases'|'kitchen'|'users'|'audit'|'diagnostics'
+type Page='categories'|'suppliers'|'ingredients'|'nutrition'|'dishes'|'recipe'|'production-profile'|'menus'|'menu-editor'|'menu-import-review'|'postpartum'|'postpartum-restrictions'|'postpartum-menu-source'|'postpartum-conflicts'|'postpartum-change-sheet'|'postpartum-catering-overview'|'requirements'|'order-adjustments'|'snapshots'|'purchases'|'kitchen'|'users'|'audit'|'diagnostics'|'data-backups'
 const businessGroups=[
   {label:'主檔管理',items:[['categories','分類'],['suppliers','供應商'],['ingredients','食材'],['nutrition','營養資料'],['dishes','菜色／配方']]},
   {label:'菜單',items:[['menus','菜單管理'],['kitchen','廚房作業']]},
   {label:'月子餐',items:[['postpartum','個案管理'],['postpartum-restrictions','禁忌群組管理'],['postpartum-menu-source','菜單來源／週期'],['postpartum-conflicts','禁忌總覽'],['postpartum-change-sheet','每日異動單'],['postpartum-catering-overview','供餐總覽']]},
   {label:'需求／採購',items:[['order-adjustments','叫貨調整'],['requirements','食材需求'],['snapshots','固定需求快照'],['purchases','正式採購']]},
 ] as const
-const systemGroup={label:'系統管理',items:[['users','使用者管理'],['audit','操作紀錄'],['diagnostics','效能診斷']]} as const
+const systemGroup={label:'系統管理',items:[['users','使用者管理'],['audit','操作紀錄'],['diagnostics','效能診斷'],['data-backups','資料備份與還原']]} as const
 
 type BusinessNavPage=(typeof businessGroups)[number]['items'][number][0]
 type SystemNavPage=(typeof systemGroup)['items'][number][0]
@@ -67,6 +68,7 @@ function NavIcon({page}:{page:NavPage}){
     purchases:'M3 5h2l2 10h10l3-7H6m3 11a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm8 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z',
     users:'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm7-1a3 3 0 1 0 0-6m-7 9c-4 0-7 2-7 5v2h14v-2c0-3-3-5-7-5Zm7-1c3 0 6 2 6 5v2h-4',
     audit:'M5 3h14v18H5V3Zm3 5h8m-8 4h8m-8 4h5',
+    'data-backups':'M5 4h14v16H5V4Zm2 0v6h10V4M8 20v-6h8v6',
     diagnostics:'M4 19h16M6 16l3-4 3 2 4-7 2 3',
   }
   return <svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d={paths[page]}/></svg>
@@ -75,6 +77,7 @@ function NavIcon({page}:{page:NavPage}){
 function Application(){
   const {user,isLoading,logout}=useAuth();const [page,setPage]=useState<Page>('categories');const [navOpen,setNavOpen]=useState(false)
   const {requestNavigation}=useNavigationBlocker()
+  const [backupAvailable,setBackupAvailable]=useState(false)
   const [sidebarCollapsed,setSidebarCollapsed]=useState(()=>{
     try{const saved=localStorage.getItem(sidebarPreferenceKey);return saved===null?window.matchMedia('(max-width: 1100px)').matches:saved==='true'}catch{return false}
   })
@@ -89,9 +92,16 @@ function Application(){
     const close=(event:KeyboardEvent)=>{if(event.key==='Escape')setNavOpen(false)}
     window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close)
   },[navOpen])
+  useEffect(()=>{
+    if(user?.role!=='admin')return
+    const controller=new AbortController()
+    apiRequest<{enabled:boolean}>('/data-backups/status',{signal:controller.signal})
+      .then(result=>setBackupAvailable(result.enabled)).catch(()=>{if(!controller.signal.aborted)setBackupAvailable(false)})
+    return ()=>controller.abort()
+  },[user])
   if(isLoading)return <main className="shell"><LoadingState label="系統載入中…"/></main>
   if(!user)return <LoginPage/>
-  const groups=user.role==='admin'?[...businessGroups,systemGroup]:businessGroups
+  const groups=user.role==='admin'?[...businessGroups,{...systemGroup,items:systemGroup.items.filter(([id])=>id!=='data-backups'||backupAvailable)}]:businessGroups
   function navigate(next:Page){requestNavigation(()=>{if(next==='requirements'||next==='order-adjustments')setRequirementAdjustment(null);if(next==='snapshots')setSnapshotId(null);setPage(next);setNavOpen(false)})}
   function openAdjustmentRequirements(detail:OrderingAdjustmentDetail){requestNavigation(()=>{setRequirementAdjustment(detail);setPage('requirements');setNavOpen(false)})}
   function openRequirementSnapshot(id:string){requestNavigation(()=>{setSnapshotId(id);setPage('snapshots');setNavOpen(false)})}
@@ -115,7 +125,7 @@ function Application(){
       {page==='postpartum-change-sheet'&&<PostpartumChangeSheetPage onOpenConflicts={()=>navigate('postpartum-conflicts')}/>}
       {page==='postpartum-catering-overview'&&<PostpartumCateringOverviewPage/>}
       {page==='kitchen'&&<KitchenOperationsPage/>}{page==='requirements'&&<RequirementsPage adjustmentContext={requirementAdjustment} onOpenSnapshot={openRequirementSnapshot}/>} {page==='order-adjustments'&&<OrderingAdjustmentsPage initialSheetId={requirementAdjustment?.id} onReview={openAdjustmentRequirements}/>} {page==='snapshots'&&<SnapshotsPage initialId={snapshotId} onPurchase={id=>{setPurchaseId(id);navigate('purchases')}}/>}{page==='purchases'&&<PurchasesPage initialId={purchaseId}/>}
-      {page==='users'&&user.role==='admin'&&<UsersPage/>}{page==='audit'&&user.role==='admin'&&<AuditLogsPage/>}{page==='diagnostics'&&user.role==='admin'&&<PerformanceDiagnosticsPage/>}
+      {page==='users'&&user.role==='admin'&&<UsersPage/>}{page==='audit'&&user.role==='admin'&&<AuditLogsPage/>}{page==='diagnostics'&&user.role==='admin'&&<PerformanceDiagnosticsPage/>}{page==='data-backups'&&user.role==='admin'&&backupAvailable&&<DataBackupsPage/>}
     </main>
     {passwordOpen&&<ChangePasswordDialog busy={passwordBusy} error={passwordError} onClose={()=>setPasswordOpen(false)} onSubmit={changePassword}/>}
   </div>
