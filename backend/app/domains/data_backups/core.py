@@ -16,6 +16,8 @@ from .archive import (
 )
 from .evidence import database_evidence, revision, verify_image_references
 
+from .locale import locale_profile, verify_locale_catalog
+
 MEDIA_PATTERN = re.compile(r"media/dish-images/[0-9a-f-]{36}\.(jpg|png|webp)")
 REVISION = "20261118_0030"
 
@@ -70,7 +72,14 @@ def db_contract(connection, database):
 def compatible(manifest, application, contract):
     require(manifest.get("alembic_revision") == REVISION and manifest.get("application") == application,
             "Application version or Alembic revision is incompatible")
-    require(manifest.get("database_contract") == contract, "PostgreSQL locale or extensions are incompatible")
+    source = manifest.get("database_contract")
+    require(isinstance(source, dict) and contract["major"] == source.get("major") == 17
+            and contract["encoding"] == source.get("encoding") == "UTF8"
+            and source.get("extensions") == contract["extensions"],
+            "PostgreSQL 版本、編碼或擴充套件不相容。")
+    locale_profile(source.get("locale"))
+    locale_profile(contract["locale"])
+    return source["locale"] != contract["locale"]
 
 
 def backup(database, media_root, history, *, application, source, generation=None, allowed_missing=()):
@@ -84,6 +93,8 @@ def backup(database, media_root, history, *, application, source, generation=Non
         with database.connection() as connection, connection.transaction():
             connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             contract = db_contract(connection, database)
+            locale_profile(contract["locale"])
+            verify_locale_catalog(connection)
             require(revision(connection) == [(REVISION,)], "Backup requires the expected Alembic revision")
             files = media_info(media_root)
             require(all(MEDIA_PATTERN.fullmatch(name) for name in files), "Unknown attachment type or filename")
@@ -118,8 +129,9 @@ def backup(database, media_root, history, *, application, source, generation=Non
     return final
 
 
-def restore_synthetic(database, archive, staging, *, application, expected_sha256, allow_incomplete_media=False):
-    """Restore a locally generated test ZIP only. There is no production import entry point."""
+def restore_synthetic(database, archive, staging, *, reference, application, expected_sha256, allow_incomplete_media=False):
+    """Restore a complete ZIP into a fresh database using the receiver's schema."""
+    from .custom_backup import inspect_custom, restore_custom
     require(re.fullmatch(r"kitchenerp_restore_[0-9a-f]{20}", database.name),
             "Synthetic restore requires a fresh dedicated restore database")
     require(direct(staging) and staging.is_dir() and not any(staging.iterdir()),
@@ -134,15 +146,18 @@ def restore_synthetic(database, archive, staging, *, application, expected_sha25
             "Unknown attachment type or filename")
     with database.connection() as connection:
         contract = db_contract(connection, database)
-        compatible(manifest, application, contract)
+        locale_changed = compatible(manifest, application, contract)
         require(not connection.execute("SELECT 1 FROM pg_tables WHERE schemaname='public'").fetchall(),
                 "Restore requires an empty schema")
     require(verify_archive(archive, staging) == manifest and file_info(archive)["sha256"] == expected_sha256,
             "Archive changed during staging")
     dump = staging / DUMP
-    database.run("pg_restore", "--list", dump)
-    database.run("pg_restore", "--single-transaction", "--exit-on-error", "--no-owner",
-                 "--no-privileges", "--no-tablespaces", dump, connected=True)
+    with scratch(staging) as work:
+        inspected = inspect_custom(reference, dump, work)
+        require(inspected.locale == locale_profile(manifest["database_contract"]["locale"]),
+                "ZIP 清單與資料庫封存的來源排序規則不符。")
+        restore_custom(database, dump, inspected, manifest["files"][DUMP]["sha256"],
+                       locale_changed=locale_changed)
     media = staging / "media"
     media.mkdir(exist_ok=True)
     with database.connection() as connection, connection.transaction():

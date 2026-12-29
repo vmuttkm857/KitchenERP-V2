@@ -6,7 +6,7 @@ import { PageHeader } from '../../components/ui/Page'
 
 type Entry = { id: string; date: string; source: string; kind: string; size: number; verified: boolean; missing_media: number }
 type BackupStatus = { history: Entry[]; missing_media: number }
-type Preview = { id: string; source: string; created: string | null; revision: string; compatible: boolean; format: 'zip' | 'backup'; postgres_version?: string; size: number; missing_media: number }
+type Preview = { id: string; source: string; created: string | null; revision: string; compatible: boolean; format: 'zip' | 'backup'; postgres_version?: string; locale_changed?: boolean; size: number; missing_media: number }
 type Confirmation = { label: string; warning: string; path: string; download?: boolean; missing?: number }
 
 const base = '/data-backups'
@@ -106,6 +106,7 @@ export function DataBackupsPage() {
       {preview && <div>
         <p>格式：{preview.format === 'backup' ? 'PostgreSQL BACKUP' : '完整 ZIP'}，備份日期：{preview.created ? (preview.format === 'backup' ? preview.created + '（來源時間）' : date(preview.created)) : '未提供'}</p>
         <p>資料版本：{preview.revision}{preview.postgres_version && <>，PostgreSQL {preview.postgres_version}</>}，大小：{Math.ceil(preview.size / 1024)} KB</p>
+        {preview.locale_changed && <p>來源與接收端的排序規則不同。還原會使用接收端規則並驗證索引及資料限制。</p>}
         {preview.format === 'backup' && <p>僅還原資料庫，接收端現有圖片及附件會保留。缺少的引用：{preview.missing_media} 項。</p>}
         <button disabled={!!busy} onClick={() => setConfirmation({
           label: '確認匯入',

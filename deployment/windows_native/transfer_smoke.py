@@ -59,19 +59,19 @@ def main(root):
                 admin.execute(sql.SQL("CREATE DATABASE {} OWNER {} TEMPLATE template0").format(
                     sql.Identifier(target_name), sql.Identifier(OWNER)))
                 admin.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(sql.Identifier(target_name)))
-            reject(lambda: restore_synthetic(target, archive, staged, application=application, expected_sha256="0" * 64),
+            reject(lambda: restore_synthetic(target, archive, staged, reference=db, application=application, expected_sha256="0" * 64),
                    "locally generated")
-            reject(lambda: restore_synthetic(target, archive, staged, application={"frontend_commit": "other"},
+            reject(lambda: restore_synthetic(target, archive, staged, reference=db, application={"frontend_commit": "other"},
                                              expected_sha256=digest), "version or Alembic")
             malicious = root / ("unsafe-" + secrets.token_hex(6) + ".zip")
             with zipfile.ZipFile(malicious, "x") as zip_file:
                 zip_file.writestr("../escape", "synthetic test")
             reject(lambda: verify_archive(malicious), "Unsafe archive path")
-            manifest = restore_synthetic(target, archive, staged, application=application, expected_sha256=digest)
+            manifest = restore_synthetic(target, archive, staged, reference=db, application=application, expected_sha256=digest)
             expect(manifest["database_evidence"]["tables"]["menus"]["rows"] > 0
                    and any(name.startswith("media/") for name in manifest["files"]),
                    "Test archive did not include real synthetic data and attachments")
-            reject(lambda: restore_synthetic(target, archive, staged, application=application, expected_sha256=digest),
+            reject(lambda: restore_synthetic(target, archive, staged, reference=db, application=application, expected_sha256=digest),
                    "empty private staging")
             print("WINDOWS_ISOLATED_RESTORE_TABLES_CONSTRAINTS_MEDIA_AND_SESSION_EXCLUSION=PASS", flush=True)
             print("WRONG_HASH_VERSION_UNSAFE_PATH_AND_REPEAT_STAGING_REJECTED=PASS", flush=True)

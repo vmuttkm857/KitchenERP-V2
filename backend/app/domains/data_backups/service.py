@@ -23,6 +23,7 @@ from .core import REVISION, backup, compatible, db_contract, restore_synthetic
 from .custom_backup import inspect_custom, is_custom_archive, restore_custom
 from .evidence import missing_image_references, revision, verify_image_references
 from .switch_lock import restore_switch_lock
+from .locale import locale_profile
 
 BASELINE = "debe6b440ca47912dc4d53ef7a752d382fe44682"
 BUILD = {"frontend_commit": BASELINE, "backend_commit": BASELINE}
@@ -198,8 +199,8 @@ class WebTransfer:
         except ValueError as exc:
             raise ArchiveError("備份日期格式無效。") from exc
         with self.database().connection() as connection:
-            compatible(manifest, BUILD, db_contract(connection, self.database()))
-        return manifest
+            locale_changed = compatible(manifest, BUILD, db_contract(connection, self.database()))
+        return manifest, locale_changed
 
     def scratch(self):
         return scratch(self.root)
@@ -307,12 +308,23 @@ class WebTransfer:
                     self.platform.drop_preview_database(target.name)
             details = {"format": "backup", "source": "PostgreSQL BACKUP", "created": inspected.created,
                        "postgres_version": inspected.version, "size": inspected.size, "revision": REVISION}
+            with self.database().connection() as connection:
+                details["locale_changed"] = inspected.locale != locale_profile(db_contract(connection, self.database())["locale"])
             booking = item
         else:
-            manifest = self.verified_zip(path)
+            manifest, locale_changed = self.verified_zip(path)
+            if locale_changed:
+                with self.scratch() as work:
+                    target = self.new_database()
+                    try:
+                        restore_synthetic(target, path, work, reference=self.database(), application=BUILD,
+                                          expected_sha256=checksum)
+                    finally:
+                        self.platform.drop_preview_database(target.name)
             details = {"format": "zip", "source": manifest.get("source_label", manifest["source"]),
                        "created": manifest["created_at_utc"], "size": path.stat().st_size,
-                       "revision": manifest["alembic_revision"]}
+                       "revision": manifest["alembic_revision"],
+                       "locale_changed": locale_changed}
             booking = manifest["backup_id"]
         require(file_info(path)["sha256"] == checksum, "上傳檔案在驗證期間已變更。")
         snapshot = {"sha": checksum, "actor": actor, "booking": booking, "missing_media": missing}
@@ -341,7 +353,7 @@ class WebTransfer:
                 backup_id = expected_id
                 missing = list(expected_missing)
             else:
-                manifest = self.verified_zip(archive, historical=historical)
+                manifest, _ = self.verified_zip(archive, historical=historical)
                 backup_id = manifest["backup_id"]
                 missing = manifest.get("missing_media", [])
                 if expected_id:
@@ -368,7 +380,7 @@ class WebTransfer:
                         require(missing_image_references(connection, copied_files) == missing,
                                 "圖片缺漏已變更，請重新上傳並確認。")
                 else:
-                    restore_synthetic(target, archive, stage, application=BUILD,
+                    restore_synthetic(target, archive, stage, reference=self.database(), application=BUILD,
                                       expected_sha256=confirmation or file_info(archive)["sha256"],
                                       **({"allow_incomplete_media": True} if missing else {}))
                     (stage / "database.dump").unlink()

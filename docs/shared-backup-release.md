@@ -14,6 +14,12 @@
 
 現有資料庫自動備份排程仍使用原設定。正式發布前須另外核對：主動資料庫經網頁還原改名後，既有排程是否仍備份其實際資料。在未驗證排程可追蹤或未取得調整授權前，正式環境不宜啟用覆蓋還原。Caddy 及 Cloudflare 上傳限制參考各自的官方文件。
 
+## 跨平台還原
+
+支援的 PostgreSQL 17 組合為 UTF-8、libc、C 與 en_US.UTF-8（含 en_US.utf8 表示法）。接收端依原生 locale 建立空白暫存資料庫。ZIP 與 BACKUP 均比對結構，並以接收端可信結構和索引載入資料。完整 ZIP 同時核對原始資料指紋與附件。預覽會提示排序規則差異。
+
+若接收端的排序規則版本過期、欄位或索引有不支援的指定 collation、重建索引或約束失敗，還原會被拒絕。跨 locale 時也會保守檢查使用預設 collation 的文字欄位，避免非 ASCII 大小寫比對規則改變搜尋或唯一性。兩端的顯示排序可以不同。BACKUP 的來源版本以 PostgreSQL 封存內可取得的資料為準。
+
 ## Windows 筆電
 
 從同一份核准 Commit 建置 frontend/dist。Windows 初次安裝使用安裝版 Python 3.12、PostgreSQL 17 與獨立 Python .venv。可事先準備鎖定依賴及離線安裝來源。部署及使用方式見 deployment/windows_native/README.md。初始化只會使用新建私有資料目錄和專用 loopback 埠，日常以「啟動 KitchenERP.cmd」與「停止 KitchenERP.cmd」操作。實機與正式資料驗收另行授權。

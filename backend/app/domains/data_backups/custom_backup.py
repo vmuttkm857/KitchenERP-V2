@@ -9,6 +9,7 @@ import re
 from .archive import file_info, require
 from .core import REVISION, db_contract
 from .evidence import revision
+from .locale import locale_profile, verify_constraints, verify_locale_catalog, verify_portable_text
 
 MAX_CATALOG = 8 * 1024 * 1024
 SCHEMA_OPTIONS = ("--schema-only", "--no-owner", "--no-privileges", "--no-tablespaces",
@@ -24,6 +25,7 @@ class CustomArchive:
     size: int
     manifest: Path
     schema: Path
+    locale: str
 
 
 def is_custom_archive(path):
@@ -173,6 +175,28 @@ def verify_schema(supplied_path, expected_path):
     require(False, "BACKUP 的資料庫結構與目前版本不相容。" + "；".join(details) + "。")
 
 
+DATABASE_DEFINITION = re.compile(
+    r"""(?m)^CREATE DATABASE (?:"(?:[^"]|"")+"|[a-z_][a-z_0-9]*) """
+    r"""WITH TEMPLATE = template0 ENCODING = 'UTF8' LOCALE_PROVIDER = libc """
+    r"""(?:LOCALE = '(?P<locale>[a-zA-Z_.0-9-]+)'|"""
+    r"""LC_COLLATE = '(?P<collate>[a-zA-Z_.0-9-]+)' LC_CTYPE = '(?P<ctype>[a-zA-Z_.0-9-]+)')"""
+    r"""(?: COLLATION_VERSION = '(?P<version>[0-9.]+)')?;$"""
+)
+
+
+def archive_locale(source, archive, work):
+    definition = work / "archive-database.sql"
+    source.run("pg_restore", "--create", *SCHEMA_OPTIONS, "--file", definition, archive)
+    database_header = schema_objects(definition)
+    matches = [DATABASE_DEFINITION.fullmatch(line) for (kind, _, _), body in database_header.items()
+               if kind == "DATABASE" for line in body]
+    definitions = [match for match in matches if match]
+    require(len(definitions) == 1, "BACKUP 缺少支援的 PostgreSQL 編碼或排序規則。")
+    parts = definitions[0].groupdict()
+    return locale_profile(["c", parts["locale"] or parts["collate"], parts["locale"] or parts["ctype"],
+                           None, parts["version"]])
+
+
 def inspect_custom(source, archive, work):
     require(is_custom_archive(archive), "不是 PostgreSQL 自訂格式 BACKUP。")
     toc = work / "archive.toc"
@@ -181,8 +205,10 @@ def inspect_custom(source, archive, work):
     version = re.search(r"(?m)^;\s+Dumped from database version:\s*(17\.\d+)(?:\s.*)?$", catalog)
     require(version is not None, "此 BACKUP 必須來自 PostgreSQL 17。")
     timestamp = re.search(r"(?m)^;\s+Archive created at (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)(?:\s|$)", catalog)
+    locale = archive_locale(source, archive, work)
     with source.connection() as connection:
-        db_contract(connection, source)
+        locale_profile(db_contract(connection, source)["locale"])
+        verify_locale_catalog(connection)
         require(revision(connection) == [(REVISION,)], "目前資料庫版本不支援 BACKUP 還原。")
         tables = {row[0] for row in connection.execute(
             "SELECT tablename FROM pg_tables WHERE schemaname='public'")}
@@ -218,10 +244,10 @@ def inspect_custom(source, archive, work):
     # Read the full custom archive, including session data we do not restore.
     # None of the SQL rendered from the uploaded archive is executed here.
     source.run("pg_restore", "--no-owner", "--no-privileges", "--file", os.devnull, archive)
-    return CustomArchive(timestamp[1] if timestamp else None, version[1], archive.stat().st_size, data_list, trusted)
+    return CustomArchive(timestamp[1] if timestamp else None, version[1], archive.stat().st_size, data_list, trusted, locale)
 
 
-def restore_custom(database, archive, inspected, expected_sha256):
+def restore_custom(database, archive, inspected, expected_sha256, *, locale_changed=False):
     require(re.fullmatch(r"kitchenerp_restore_[0-9a-f]{20}", database.name)
             and file_info(archive)["sha256"] == expected_sha256, "BACKUP 檔案已變更或暫存目標無效。")
     with database.connection() as connection:
@@ -234,6 +260,10 @@ def restore_custom(database, archive, inspected, expected_sha256):
     database.run("pg_restore", "--data-only", "--use-list", inspected.manifest, *RESTORE_OPTIONS, archive, connected=True)
     database.run("pg_restore", "--section=post-data", *RESTORE_OPTIONS, inspected.schema, connected=True)
     with database.connection() as connection:
+        verify_locale_catalog(connection)
+        verify_constraints(connection)
+        if locale_changed or inspected.locale != locale_profile(contract["locale"]):
+            verify_portable_text(connection)
         require(db_contract(connection, database) == contract and revision(connection) == [(REVISION,)],
                 "BACKUP 的 PostgreSQL 或 Alembic 版本與目前版本不相容。")
         require(connection.execute("SELECT 1 FROM public.users WHERE is_active AND role='admin' LIMIT 1").fetchone(),
